@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { BADGES } from './data'
+import type { BadgeProgress } from './progressRules'
 import {
   EMPTY_FILTERS,
   filterBadges,
-  formatRate,
   matchesQuery,
   normalizeQuery,
   sortBadges,
@@ -65,21 +65,14 @@ describe('filterBadges', () => {
     expect(filterBadges(BADGES, { ...EMPTY_FILTERS, levels: ['T0', 'T3'] })).toHaveLength(18)
   })
 
-  it('属性类型筛选', () => {
-    const attr = filterBadges(BADGES, { ...EMPTY_FILTERS, attrType: '佩戴属性' })
-    expect(attr).toHaveLength(24)
-    expect(attr.every((badge) => badge.attrType === '佩戴属性')).toBe(true)
-  })
-
   it('多条件组合取交集', () => {
     const result = filterBadges(BADGES, {
       q: '签到',
       levels: ['T0'],
-      attrType: '佩戴属性',
       earned: 'all',
       earnedIds: null,
     })
-    expect(result.every((badge) => badge.level === 'T0' && badge.attrType === '佩戴属性')).toBe(true)
+    expect(result.every((badge) => badge.level === 'T0')).toBe(true)
     expect(result.length).toBeGreaterThan(0)
   })
 
@@ -109,70 +102,83 @@ describe('filterBadges', () => {
 })
 
 describe('sortBadges', () => {
-  it('获得率升序，同获得率以 ID 稳定排序', () => {
-    const result = sortBadges(BADGES, 'rate-asc')
-    expect(result[0].id).toBe('followers')
-    // silicon_endorsed 与 followers 同为 0.01，以 ID 稳定排序；其后为 hot_and_cold 与 rich/year_streak
-    expect(result[1].id).toBe('silicon_endorsed')
-    expect(result[2].id).toBe('hot_and_cold')
-    expect(result[3].id).toBe('rich')
-    expect(result[4].id).toBe('year_streak')
-    for (let i = 1; i < result.length; i += 1) {
-      expect(result[i].rate).toBeGreaterThanOrEqual(result[i - 1].rate)
-    }
-  })
-
-  it('获得率降序', () => {
-    const result = sortBadges(BADGES, 'rate-desc')
+  it('名称升序，同名以 ID 稳定排序', () => {
+    const result = sortBadges(BADGES, 'name-asc')
     expect(result[0].id).toBe('2libra_1')
-    expect(result[0].rate).toBe(29.72)
     for (let i = 1; i < result.length; i += 1) {
-      expect(result[i].rate).toBeLessThanOrEqual(result[i - 1].rate)
+      const prev = result[i - 1]
+      const curr = result[i]
+      if (prev.name === curr.name) {
+        expect(prev.id <= curr.id).toBe(true)
+      } else {
+        expect(prev.name.localeCompare(curr.name, 'zh-Hans-CN')).toBeLessThanOrEqual(0)
+      }
     }
   })
 
-  it('名称升降序，同值以 ID 稳定排序', () => {
-    for (const key of ['name-asc', 'name-desc'] as const) {
-      const result = sortBadges(BADGES, key)
-      for (let i = 1; i < result.length; i += 1) {
-        const prev = result[i - 1]
-        const curr = result[i]
-        if (prev.name === curr.name) {
-          expect(prev.id <= curr.id).toBe(true)
-        } else if (key === 'name-asc') {
-          expect(prev.name.localeCompare(curr.name, 'zh-Hans-CN')).toBeLessThanOrEqual(0)
-        } else {
-          expect(curr.name.localeCompare(prev.name, 'zh-Hans-CN')).toBeLessThanOrEqual(0)
-        }
+  it('名称降序，同名以 ID 稳定排序', () => {
+    const result = sortBadges(BADGES, 'name-desc')
+    expect(result[0].id).toBe('rich')
+    for (let i = 1; i < result.length; i += 1) {
+      const prev = result[i - 1]
+      const curr = result[i]
+      if (prev.name === curr.name) {
+        expect(prev.id <= curr.id).toBe(true)
+      } else {
+        expect(curr.name.localeCompare(prev.name, 'zh-Hans-CN')).toBeLessThanOrEqual(0)
       }
     }
   })
 
   it('不修改原数组', () => {
     const original = [...BADGES.map((badge) => badge.id)]
-    sortBadges(BADGES, 'rate-desc')
+    sortBadges(BADGES, 'name-asc')
     expect(BADGES.map((badge) => badge.id)).toEqual(original)
   })
-})
 
-describe('formatRate', () => {
-  it('直接添加 %，保留原始数值写法', () => {
-    expect(formatRate(0.01)).toBe('0.01%')
-    expect(formatRate(3.36)).toBe('3.36%')
-    expect(formatRate(29.92)).toBe('29.92%')
-    expect(formatRate(100)).toBe('100%')
+  it('进展降序：可量化的按比例从高到低，同比例按名称升序', () => {
+    const measured = (ratio: number): BadgeProgress => ({
+      status: 'measured',
+      matched: ratio >= 1,
+      ratio,
+      clauses: [],
+    })
+    const progress = new Map<string, BadgeProgress>([
+      ['followers', measured(0.5)],
+      ['rich', measured(1)],
+      ['year_streak', measured(0.9)],
+      ['capybara', { status: 'unmeasurable', matched: false, ratio: 0, clauses: [] }],
+    ])
+
+    const result = sortBadges(BADGES, 'progress-desc', progress)
+    expect(result.slice(0, 3).map((badge) => badge.id)).toEqual(['rich', 'year_streak', 'followers'])
+    // 没有进展数据的徽章统一排在可量化徽章之后
+    expect(
+      result.slice(3).some((badge) => progress.get(badge.id)?.status === 'measured'),
+    ).toBe(false)
+    // 无法量化的部分按名称升序排列，顺序稳定可预期
+    const rest = result.slice(3)
+    for (let i = 1; i < rest.length; i += 1) {
+      expect(rest[i - 1].name.localeCompare(rest[i].name, 'zh-Hans-CN')).toBeLessThanOrEqual(0)
+    }
+  })
+
+  it('进展不可用时退化为名称升序', () => {
+    const progressOrder = sortBadges(BADGES, 'progress-desc').map((badge) => badge.id)
+    const nameOrder = sortBadges(BADGES, 'name-asc').map((badge) => badge.id)
+    expect(progressOrder).toEqual(nameOrder)
   })
 })
 
 describe('表格排序状态映射', () => {
   it('SortKey 与 TanStack SortingState 双向转换', () => {
-    for (const key of ['rate-desc', 'rate-asc', 'name-asc', 'name-desc'] as const) {
+    for (const key of ['progress-desc', 'name-asc', 'name-desc'] as const) {
       expect(sortKeyFromSortingState(sortingStateFromKey(key))).toBe(key)
     }
   })
 
-  it('空排序状态映射回默认排序（获得率从高到低）', () => {
-    expect(sortKeyFromSortingState([])).toBe('rate-desc')
-    expect(sortKeyFromSortingState([{ id: 'unknown', desc: true }])).toBe('rate-desc')
+  it('空排序状态映射回默认排序（我的进展从高到低）', () => {
+    expect(sortKeyFromSortingState([])).toBe('progress-desc')
+    expect(sortKeyFromSortingState([{ id: 'unknown', desc: true }])).toBe('progress-desc')
   })
 })

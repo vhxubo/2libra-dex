@@ -1,4 +1,4 @@
-/** 会话中的用户资料，字段与 2libra /api/oauth/me 返回保持一致。 */
+/** 会话中的用户资料，字段与 2libra /api/v1/me 返回保持一致。 */
 export interface SessionUser {
   id: string
   username: string
@@ -16,6 +16,14 @@ interface SessionPayload {
   user: SessionUser
   /** 签发时间（Unix 秒）。 */
   iat: number
+  /** 加密后的 2libra 令牌快照；旧会话可能没有该字段。 */
+  tokens?: string
+}
+
+/** 校验后的会话数据：用户与可选的加密令牌。 */
+export interface SessionData {
+  user: SessionUser
+  tokens?: string
 }
 
 const encoder = new TextEncoder()
@@ -64,15 +72,20 @@ function isSessionUser(value: unknown): value is SessionUser {
 }
 
 /** 为用户签发会话令牌：base64url(payload).base64url(HMAC-SHA256(payload))。 */
-export async function createSessionToken(user: SessionUser, secret: string): Promise<string> {
+export async function createSessionToken(
+  user: SessionUser,
+  secret: string,
+  tokens?: string,
+): Promise<string> {
   const payload: SessionPayload = { user, iat: Math.floor(Date.now() / 1000) }
+  if (tokens !== undefined) payload.tokens = tokens
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)))
   const signature = await hmacSign(body, secret)
   return `${body}.${toBase64Url(signature)}`
 }
 
-/** 校验会话令牌；签名不符、已过期或格式非法时返回 null。 */
-export async function verifySessionToken(token: string, secret: string): Promise<SessionUser | null> {
+/** 校验会话令牌并返回用户与加密令牌；签名不符、已过期或格式非法时返回 null。 */
+export async function verifySessionData(token: string, secret: string): Promise<SessionData | null> {
   const dot = token.indexOf('.')
   if (dot <= 0 || dot === token.length - 1) return null
   const body = token.slice(0, dot)
@@ -87,14 +100,25 @@ export async function verifySessionToken(token: string, secret: string): Promise
     if (
       typeof payload.iat !== 'number' ||
       payload.iat + SESSION_MAX_AGE_SECONDS < Math.floor(Date.now() / 1000) ||
-      !isSessionUser(payload.user)
+      !isSessionUser(payload.user) ||
+      (payload.tokens !== undefined && typeof payload.tokens !== 'string')
     ) {
       return null
     }
-    return payload.user
+    return payload.tokens === undefined
+      ? { user: payload.user }
+      : { user: payload.user, tokens: payload.tokens }
   } catch {
     return null
   }
+}
+
+/** 只取会话用户；调用方不需要令牌时使用。 */
+export async function verifySessionToken(
+  token: string,
+  secret: string,
+): Promise<SessionUser | null> {
+  return (await verifySessionData(token, secret))?.user ?? null
 }
 
 /** 序列化会话写入的 Set-Cookie 值。 */

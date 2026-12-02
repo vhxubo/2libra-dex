@@ -6,6 +6,7 @@ import {
   readSessionToken,
   SESSION_COOKIE,
   sessionCookie,
+  verifySessionData,
   verifySessionToken,
   type SessionUser,
 } from './session'
@@ -27,6 +28,34 @@ describe('createSessionToken / verifySessionToken', () => {
   it('签发后可验证并还原用户', async () => {
     const token = await createSessionToken(user, secret)
     expect(await verifySessionToken(token, secret)).toEqual(user)
+  })
+
+  it('签发时可携带加密令牌，验证后原样返回', async () => {
+    const token = await createSessionToken(user, secret, 'iv.cipher')
+    expect(await verifySessionToken(token, secret)).toEqual(user)
+    expect(await verifySessionData(token, secret)).toEqual({ user, tokens: 'iv.cipher' })
+  })
+
+  it('签名字段中的令牌类型非法时验证失败', async () => {
+    const body = toBase64Url(
+      JSON.stringify({ user, iat: Math.floor(Date.now() / 1000), tokens: 123 }),
+    )
+    const encoder = new TextEncoder()
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    )
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign('HMAC', key, encoder.encode(body)),
+    )
+    const signature = btoa(String.fromCharCode(...signatureBytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    expect(await verifySessionToken(`${body}.${signature}`, secret)).toBeNull()
   })
 
   it('签名密钥不一致验证失败', async () => {

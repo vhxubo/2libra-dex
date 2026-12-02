@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ATTR_TYPE_OPTIONS } from '../data'
 import { BADGE_LEVELS, SORT_OPTIONS } from '../types'
 import { BadgeToolbar } from './BadgeToolbar'
 
@@ -14,7 +13,6 @@ function renderToolbar({ q = '' }: { q?: string } = {}) {
   const props: ToolbarProps = {
     q,
     levels: [...BADGE_LEVELS],
-    attrType: null,
     earned: 'all',
     earnedAvailable: false,
     ownedCount: 0,
@@ -25,12 +23,8 @@ function renderToolbar({ q = '' }: { q?: string } = {}) {
     levelCounts: Object.fromEntries(
       BADGE_LEVELS.map((level) => [level, 1]),
     ) as ToolbarProps['levelCounts'],
-    attrTypeCounts: Object.fromEntries(
-      ATTR_TYPE_OPTIONS.map((option) => [option, 1]),
-    ) as ToolbarProps['attrTypeCounts'],
     onQueryChange,
     onToggleLevel: vi.fn(),
-    onAttrTypeChange: vi.fn(),
     onEarnedChange: vi.fn(),
     onSortChange: vi.fn(),
     onViewChange: vi.fn(),
@@ -119,23 +113,18 @@ describe('BadgeToolbar 获得状态筛选', () => {
       <BadgeToolbar
         q=""
         levels={[]}
-        attrType={null}
         earned="all"
         earnedAvailable
         ownedCount={5}
         totalCount={32}
-        sort="rate-desc"
+        sort="progress-desc"
         view="card"
         iconMode="small"
         levelCounts={Object.fromEntries(
           BADGE_LEVELS.map((level) => [level, 1]),
         ) as ToolbarProps['levelCounts']}
-        attrTypeCounts={Object.fromEntries(
-          ATTR_TYPE_OPTIONS.map((option) => [option, 1]),
-        ) as ToolbarProps['attrTypeCounts']}
         onQueryChange={vi.fn()}
         onToggleLevel={vi.fn()}
-        onAttrTypeChange={vi.fn()}
         onEarnedChange={onEarnedChange}
         onSortChange={vi.fn()}
         onViewChange={vi.fn()}

@@ -15,21 +15,20 @@ describe('parseBadgeSearchParams', () => {
     expect(parse('')).toEqual(DEFAULT_URL_STATE)
   })
 
-  it('默认排序为获得率从高到低', () => {
-    expect(DEFAULT_URL_STATE.sort).toBe('rate-desc')
-    expect(parse('').sort).toBe('rate-desc')
+  it('默认排序为我的进展从高到低', () => {
+    expect(DEFAULT_URL_STATE.sort).toBe('progress-desc')
+    expect(parse('').sort).toBe('progress-desc')
   })
 
   it('解析全部合法参数', () => {
     const state = parse(
-      '?q=篝火&level=T0,T2&attr=佩戴属性&earned=owned&sort=rate-desc&view=table&icon=large&page=3&badge=followers',
+      '?q=篝火&level=T0,T2&earned=owned&sort=name-desc&view=table&icon=large&page=3&badge=followers',
     )
     expect(state).toEqual({
       q: '篝火',
       levels: ['T0', 'T2'],
-      attrType: '佩戴属性',
       earned: 'owned',
-      sort: 'rate-desc',
+      sort: 'name-desc',
       view: 'table',
       iconMode: 'large',
       page: 3,
@@ -43,8 +42,11 @@ describe('parseBadgeSearchParams', () => {
   })
 
   it('非法排序、视图、图标、页码恢复默认', () => {
-    expect(parse('?sort=bogus').sort).toBe('rate-desc')
-    expect(parse('?sort=default').sort).toBe('rate-desc')
+    expect(parse('?sort=bogus').sort).toBe('progress-desc')
+    expect(parse('?sort=default').sort).toBe('progress-desc')
+    // 旧的获得率排序链接已下线，回落到默认排序
+    expect(parse('?sort=rate-desc').sort).toBe('progress-desc')
+    expect(parse('?sort=rate-asc').sort).toBe('progress-desc')
     expect(parse('?view=grid').view).toBe('card')
     expect(parse('?icon=huge').iconMode).toBe('small')
     expect(parse('?page=0').page).toBe(1)
@@ -52,9 +54,9 @@ describe('parseBadgeSearchParams', () => {
     expect(parse('?page=-3').page).toBe(1)
   })
 
-  it('非法属性类型恢复默认', () => {
-    expect(parse('?attr=不存在的类型').attrType).toBeNull()
-    expect(parse('?attr=描述').attrType).toBe('描述')
+  it('属性类型参数已下线，解析时忽略', () => {
+    expect(parse('?attr=描述')).toEqual(DEFAULT_URL_STATE)
+    expect(badgeStateToSearchParams({ ...DEFAULT_URL_STATE, levels: ['T1'] }).get('attr')).toBeNull()
   })
 
   it('获得状态只接受 owned / missing，其余恢复默认', () => {
@@ -81,7 +83,7 @@ describe('badgeStateToSearchParams', () => {
 
   it('解析-序列化-再解析保持一致', () => {
     const query =
-      '?q=篝火&level=T0,T2&attr=佩戴属性&earned=missing&sort=rate-desc&view=table&icon=large&page=3&badge=followers'
+      '?q=篝火&level=T0,T2&earned=missing&sort=name-asc&view=table&icon=large&page=3&badge=followers'
     const once = parse(query)
     const params = badgeStateToSearchParams(once)
     expect(parse(`?${params.toString()}`)).toEqual(once)

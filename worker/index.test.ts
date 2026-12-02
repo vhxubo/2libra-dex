@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
+import { createSessionToken, verifySessionData } from './session'
+import { openTokens, sealTokens } from './tokens'
 
 const env = {
   ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
@@ -102,5 +104,335 @@ describe('GET /api/badge-icon', () => {
     const res = await worker.fetch(makeRequest('/api/badge-icon?id=followers'), env)
 
     expect(res.status).toBe(502)
+  })
+})
+
+const authEnv = {
+  ...env,
+  OAUTH_CLIENT_ID: 'cid',
+  OAUTH_CLIENT_SECRET: 'secret',
+  OAUTH_REDIRECT_URI: 'https://example.com/auth/callback',
+  AUTH_SESSION_KEY: 'session-secret',
+}
+
+const testUser = {
+  id: 'u1',
+  username: 'jimmy',
+  user_number: 'u_123',
+  avatar_url: null,
+  level: 4,
+}
+
+function postExchange(body: unknown): Request {
+  return new Request('https://example.com/api/auth/exchange', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+describe('POST /api/auth/exchange', () => {
+  it('缺少 PKCE verifier 时返回 400，不请求 2libra', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await worker.fetch(postExchange({ code: 'abc' }), authEnv)
+
+    expect(res.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('verifier 格式非法时返回 400', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await worker.fetch(postExchange({ code: 'abc', code_verifier: 'short' }), authEnv)
+
+    expect(res.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('携带合法 verifier 时用 /v1/me 拉取资料并签发会话', async () => {
+    const fetchMock = vi.fn(async (...args: [RequestInfo | URL, RequestInit?]): Promise<Response> => {
+      const url = String(args[0])
+      if (url.endsWith('/oauth/token')) {
+        return Response.json({
+          c: 0,
+          d: {
+            access_token: 'at-1',
+            refresh_token: 'rt-1',
+            token_type: 'Bearer',
+            expires_in: 3600,
+            scope: 'profile',
+          },
+        })
+      }
+      if (url.endsWith('/v1/me')) return Response.json({ c: 0, d: testUser })
+      throw new Error(`unexpected url: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await worker.fetch(
+      postExchange({ code: 'abc', code_verifier: 'a'.repeat(43) }),
+      authEnv,
+    )
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ user: testUser })
+    const form = new URLSearchParams(String(fetchMock.mock.calls[0][1]?.body))
+    expect(form.get('code_verifier')).toBe('a'.repeat(43))
+    expect(fetchMock.mock.calls[1][0]).toBe('https://2libra.com/api/v1/me')
+
+    const cookie = res.headers.get('set-cookie') ?? ''
+    const sessionToken = cookie.split(';')[0]?.replace('session=', '') ?? ''
+    const data = await verifySessionData(sessionToken, authEnv.AUTH_SESSION_KEY)
+    expect(data?.tokens).toBeDefined()
+    const opened = await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY)
+    expect(opened?.access_token).toBe('at-1')
+    expect(opened?.refresh_token).toBe('rt-1')
+  })
+})
+
+describe('GET /api/auth/user-progress', () => {
+  it('未登录返回 401', async () => {
+    const res = await worker.fetch(makeRequest('/api/auth/user-progress'), authEnv)
+    expect(res.status).toBe(401)
+  })
+
+  it('旧会话缺少令牌快照时要求重新登录，而不是匿名读个人介绍', async () => {
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ message: '会话缺少 2libra 授权信息，请重新登录' })
+  })
+
+  it('登录后携带 Bearer 令牌直连 about 接口取个人常量', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        expect(String(input)).toBe('https://2libra.com/api/v1/users/jimmy/about')
+        expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer at-1')
+        return Response.json({
+          c: 0,
+          d: {
+            achievement_count: { level: '10', exp: '13793' },
+            constantsLabel: { level: '等级', exp: '经验值' },
+          },
+        })
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      username: 'jimmy',
+      metrics: [
+        { key: 'level', label: '等级', value: 10 },
+        { key: 'exp', label: '经验值', value: 13793 },
+      ],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('令牌 401 时刷新并重试，回写轮换后的会话 cookie', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const url = String(input)
+        if (url.endsWith('/about')) {
+          const authorization = (init?.headers as Record<string, string>).Authorization
+          if (authorization === 'Bearer at-1') return new Response(null, { status: 401 })
+          expect(authorization).toBe('Bearer at-2')
+          return Response.json({
+            c: 0,
+            d: {
+              achievement_count: { level: '10' },
+              constantsLabel: { level: '等级' },
+            },
+          })
+        }
+        if (url.endsWith('/oauth/token')) {
+          return Response.json({
+            c: 0,
+            d: {
+              access_token: 'at-2',
+              refresh_token: 'rt-2',
+              token_type: 'Bearer',
+              expires_in: 3600,
+              scope: 'profile',
+            },
+          })
+        }
+        throw new Error(`unexpected url: ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      username: 'jimmy',
+      metrics: [{ key: 'level', label: '等级', value: 10 }],
+    })
+    const cookie = res.headers.get('set-cookie') ?? ''
+    expect(cookie).toContain('session=')
+    const sessionToken = cookie.split(';')[0]?.replace('session=', '') ?? ''
+    const data = await verifySessionData(sessionToken, authEnv.AUTH_SESSION_KEY)
+    const opened = await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY)
+    expect(opened?.refresh_token).toBe('rt-2')
+  })
+
+  it('令牌缺少 read scope 时降级匿名读公开介绍，不把 403 当成上游故障', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        if (init?.headers !== undefined) {
+          return Response.json(
+            { c: 403, code: 'insufficient_scope', m: '缺少权限范围：read', d: null },
+            { status: 403 },
+          )
+        }
+        return Response.json({
+          c: 0,
+          d: {
+            achievement_count: { level: '10' },
+            constantsLabel: { level: '等级' },
+          },
+        })
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      username: 'jimmy',
+      metrics: [{ key: 'level', label: '等级', value: 10 }],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[1][1]?.headers).toBeUndefined()
+  })
+
+  it('缺少 read scope 且介绍不公开时要求重新登录，而不是报上游不可用', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+        init?.headers !== undefined
+          ? Response.json(
+              { c: 403, code: 'insufficient_scope', m: '缺少权限范围：read', d: null },
+              { status: 403 },
+            )
+          : Response.json(
+              { c: 404, code: 'not_found', m: '资源不存在', d: null },
+              { status: 404 },
+            ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ message: '2libra 授权缺少读取权限，请重新登录' })
+  })
+
+  it('令牌密文解不开时要求重新登录，不静默退回匿名', async () => {
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, 'broken.cipher')
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ message: '会话授权信息已失效，请重新登录' })
+  })
+
+  it('上游限流时把具体原因透出给前端', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (): Promise<Response> =>
+          Response.json(
+            { c: 429, code: 'rate_limited', m: '请求过于频繁', d: null },
+            { status: 429 },
+          ),
+      ),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'read profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ message: '2libra 接口调用过于频繁，请稍后重试' })
   })
 })

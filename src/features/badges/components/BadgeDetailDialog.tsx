@@ -10,12 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { formatRate } from '../query'
 import type { BadgeRecord, CardIconMode } from '../types'
 import { useOverflowTitle } from '@/lib/useOverflowTitle'
 import { BadgeImage } from './BadgeImage'
+import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
 import { LevelChip } from './LevelChip'
+import type { BadgeProgress } from '../progressRules'
 
 interface BadgeDetailDialogProps {
   open: boolean
@@ -26,6 +27,8 @@ interface BadgeDetailDialogProps {
   iconMode?: CardIconMode
   /** 登录用户已获得该徽章时传入 true，展示状态标记。 */
   earned?: boolean
+  /** 登录用户在该徽章上的逐条匹配结果；未拉取到常量时不传。 */
+  progress?: BadgeProgress | null
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -59,6 +62,7 @@ export function BadgeDetailDialog({
   badgeId,
   iconMode = 'small',
   earned = false,
+  progress = null,
 }: BadgeDetailDialogProps) {
   // 复制结果按徽章 ID 记录，切换徽章时自然失效，无需在 effect 中重置
   const [copyResult, setCopyResult] = useState<{ id: string; state: 'done' | 'fail' } | null>(null)
@@ -135,31 +139,23 @@ export function BadgeDetailDialog({
         </DialogHeader>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          <dl className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg bg-muted/60 p-3">
-              <dt className="text-xs text-muted-foreground">获得率</dt>
-              <dd className="mt-1 text-lg font-semibold tabular-nums">{formatRate(badge.rate)}</dd>
-            </div>
-            <div className="rounded-lg bg-muted/60 p-3">
-              <dt className="text-xs text-muted-foreground">属性类型</dt>
-              <dd className="mt-1.5 text-sm font-medium">{badge.attrType}</dd>
-            </div>
-          </dl>
-
           <section>
             <h3 className="mb-1.5 text-sm font-semibold">获取条件</h3>
             <p className="text-sm leading-relaxed text-muted-foreground">{badge.condition}</p>
           </section>
 
+          {progress !== null && progress.status === 'measured' && (
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">我的进展</h3>
+              <div className="rounded-lg border border-border bg-muted/40 p-3">
+                <BadgeProgressView progress={progress} variant="detail" />
+              </div>
+            </section>
+          )}
+
           <section>
-            <h3 className="mb-1.5 text-sm font-semibold">属性说明 · {badge.attrType}</h3>
-            <p
-              className={
-                badge.attrType === '佩戴属性'
-                  ? 'rounded-lg border border-blue-200 bg-accent p-3 text-sm leading-relaxed text-accent-foreground'
-                  : 'rounded-lg border border-border bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground'
-              }
-            >
+            <h3 className="mb-1.5 text-sm font-semibold">属性说明</h3>
+            <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
               {badge.attr}
             </p>
           </section>

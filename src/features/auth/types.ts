@@ -1,4 +1,4 @@
-/** 2libra OAuth 用户资料，字段与 /api/oauth/me 返回保持一致。 */
+/** 2libra OAuth 用户资料，字段与 /api/v1/me 返回保持一致。 */
 export interface OAuthUser {
   id: string
   username: string

@@ -20,12 +20,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { ATTR_TYPE_OPTIONS } from '../data'
 import {
   BADGE_LEVELS,
   EARNED_FILTER_OPTIONS,
   SORT_OPTIONS,
-  type AttrType,
   type BadgeLevel,
   type CardIconMode,
   type EarnedFilter,
@@ -36,7 +34,6 @@ import {
 interface BadgeToolbarProps {
   q: string
   levels: BadgeLevel[]
-  attrType: AttrType | null
   /** 获得状态筛选当前值。 */
   earned: EarnedFilter
   /** 已获得数据是否可用（登录且加载完成）；不可用时隐藏该筛选组。 */
@@ -49,12 +46,10 @@ interface BadgeToolbarProps {
   view: ViewMode
   iconMode: CardIconMode
   levelCounts: Record<BadgeLevel, number>
-  attrTypeCounts: Record<AttrType, number>
   selectMode: boolean
   selectedCount: number
   onQueryChange: (q: string) => void
   onToggleLevel: (level: BadgeLevel) => void
-  onAttrTypeChange: (attrType: AttrType | null) => void
   onEarnedChange: (earned: EarnedFilter) => void
   onSortChange: (sort: SortKey) => void
   onViewChange: (view: ViewMode) => void
@@ -65,7 +60,6 @@ interface BadgeToolbarProps {
 export function BadgeToolbar({
   q,
   levels,
-  attrType,
   earned,
   earnedAvailable,
   ownedCount,
@@ -74,12 +68,10 @@ export function BadgeToolbar({
   view,
   iconMode,
   levelCounts,
-  attrTypeCounts,
   selectMode,
   selectedCount,
   onQueryChange,
   onToggleLevel,
-  onAttrTypeChange,
   onEarnedChange,
   onSortChange,
   onViewChange,
@@ -93,7 +85,7 @@ export function BadgeToolbar({
         ? levels[0]
         : `${levels[0]} 等 ${levels.length} 项`
   const currentSortLabel =
-    SORT_OPTIONS.find((option) => option.value === sort)?.label ?? '获得率从高到低'
+    SORT_OPTIONS.find((option) => option.value === sort)?.label ?? SORT_OPTIONS[0].label
 
   // 输入框用本地草稿值，避免每次按键都走 URL 往返打断输入法组合；
   // 组合期间（双拼/全拼的拼音过程）不上报，组合结束后才提交最终文字
@@ -147,7 +139,7 @@ export function BadgeToolbar({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="w-[calc(50%-0.25rem)] gap-1.5 sm:w-auto">
+            <Button variant="outline" size="sm" className="min-w-0 flex-1 gap-1.5 sm:flex-none">
               <ListFilter className="text-muted-foreground" aria-hidden />
               <span className="min-w-0 truncate">等级 · {activeLevelSummary}</span>
               <ChevronDown className="opacity-60" aria-hidden />
@@ -168,33 +160,6 @@ export function BadgeToolbar({
                 </span>
               </DropdownMenuCheckboxItem>
             ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="w-[calc(50%-0.25rem)] gap-1.5 sm:w-auto">
-              <span className="min-w-0 truncate">属性 · {attrType ?? '全部'}</span>
-              <ChevronDown className="opacity-60" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-40">
-            <DropdownMenuRadioGroup
-              value={attrType ?? 'all'}
-              onValueChange={(value) =>
-                onAttrTypeChange(value === 'all' ? null : (value as AttrType))
-              }
-            >
-              <DropdownMenuRadioItem value="all">全部类型</DropdownMenuRadioItem>
-              {ATTR_TYPE_OPTIONS.map((option) => (
-                <DropdownMenuRadioItem key={option} value={option}>
-                  <span className="flex-1">{option}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {attrTypeCounts[option]}
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
 

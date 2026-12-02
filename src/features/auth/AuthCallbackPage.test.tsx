@@ -15,7 +15,8 @@ const testUser = {
 let sessionUser: typeof testUser | null = null
 let exchangeHandler: () => Response = () => Response.json({ user: testUser })
 
-const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
+const fetchMock = vi.fn((...args: [RequestInfo | URL, RequestInit?]): Promise<Response> => {
+  const input = args[0]
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (url.includes('/api/auth/config')) {
     return Promise.resolve(Response.json({ client_id: 'cid', redirect_uri: 'https://app/cb' }))
@@ -60,6 +61,7 @@ afterEach(() => {
 describe('AuthCallbackPage', () => {
   it('state 校验通过后交换会话并跳回图鉴', async () => {
     sessionStorage.setItem('oauth_state', 'state-1')
+    sessionStorage.setItem('oauth_code_verifier', 'verifier-1')
     renderPage('?code=abc&state=state-1')
 
     expect(await screen.findByTestId('badges-page')).toBeInTheDocument()
@@ -67,7 +69,22 @@ describe('AuthCallbackPage', () => {
       String(input).includes('/api/auth/exchange'),
     )
     expect(exchangeCalls).toHaveLength(1)
+    expect(JSON.parse(String(exchangeCalls[0][1]?.body))).toEqual({
+      code: 'abc',
+      code_verifier: 'verifier-1',
+    })
     expect(sessionStorage.getItem('oauth_state')).toBeNull()
+    expect(sessionStorage.getItem('oauth_code_verifier')).toBeNull()
+  })
+
+  it('PKCE verifier 缺失时提示重新登录，不发起交换', async () => {
+    sessionStorage.setItem('oauth_state', 'state-1')
+    renderPage('?code=abc&state=state-1')
+
+    expect(await screen.findByText('PKCE 校验信息缺失，请重新登录')).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).includes('/api/auth/exchange')),
+    ).toBe(false)
   })
 
   it('state 不匹配时提示重新登录，不发起交换', async () => {
@@ -94,6 +111,7 @@ describe('AuthCallbackPage', () => {
 
   it('交换失败时展示服务端错误信息', async () => {
     sessionStorage.setItem('oauth_state', 'state-1')
+    sessionStorage.setItem('oauth_code_verifier', 'verifier-1')
     exchangeHandler = () => Response.json({ message: '授权码已过期' }, { status: 400 })
     renderPage('?code=abc&state=state-1')
 

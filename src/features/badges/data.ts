@@ -1,5 +1,5 @@
 import raw from '../../../badges.json'
-import { ATTR_TYPES, BADGE_LEVELS, type AttrType, type BadgeLevel, type BadgeRecord } from './types'
+import { ATTR_TYPES, BADGE_LEVELS, type BadgeLevel, type BadgeRecord } from './types'
 
 const BADGE_ASSET_BASE = 'https://r2.2libra.com/badge'
 const BADGE_SMALL_ASSET_BASE = `${BADGE_ASSET_BASE}/svg`
@@ -27,18 +27,6 @@ export const BADGE_UPDATED_AT: string = raw.meta.updatedAt
 
 export { ATTR_TYPES, BADGE_LEVELS }
 
-/** 数据中实际出现的属性类型，保持出现顺序。 */
-export const ATTR_TYPE_OPTIONS: readonly AttrType[] = [
-  ...new Set<AttrType>(BADGES.map((badge) => badge.attrType)),
-]
-
 export const LEVEL_COUNTS = Object.fromEntries(
   BADGE_LEVELS.map((level) => [level, BADGES.filter((badge) => badge.level === level).length]),
 ) as Record<BadgeLevel, number>
-
-export const ATTR_TYPE_COUNTS = Object.fromEntries(
-  ATTR_TYPE_OPTIONS.map((attrType) => [
-    attrType,
-    BADGES.filter((badge) => badge.attrType === attrType).length,
-  ]),
-) as Record<AttrType, number>

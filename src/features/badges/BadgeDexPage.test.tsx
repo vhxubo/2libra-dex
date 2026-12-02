@@ -6,6 +6,7 @@ import { AuthProvider } from '@/features/auth/AuthContext'
 import type { OAuthUser } from '@/features/auth/types'
 import BadgeDexPage from './BadgeDexPage'
 import { resetEarnedBadgesCache } from './useEarnedBadges'
+import { resetUserProgressCache } from './useUserProgress'
 
 const testUser: OAuthUser = {
   id: 'u1',
@@ -18,6 +19,12 @@ const testUser: OAuthUser = {
 let sessionUser: OAuthUser | null = null
 let userBadges: string[] = []
 let userBadgesFail = false
+let userProgressFail: { status: number; message: string } | null = null
+let userProgressMetrics: unknown = [
+  { key: 'level', label: '等级', value: 10 },
+  { key: 'top_floor_count', label: '前排评论数', value: 101 },
+  { key: 'tip_out_coins', label: '累计打赏金币数', value: 5000 },
+]
 
 const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -33,6 +40,14 @@ const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
     }
     return Promise.resolve(Response.json({ username: 'jimmy', badges: userBadges }))
   }
+  if (url.includes('/api/auth/user-progress')) {
+    if (userProgressFail !== null) {
+      return Promise.resolve(
+        Response.json({ message: userProgressFail.message }, { status: userProgressFail.status }),
+      )
+    }
+    return Promise.resolve(Response.json({ username: 'jimmy', metrics: userProgressMetrics }))
+  }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
 })
 
@@ -42,7 +57,14 @@ beforeEach(() => {
   sessionUser = null
   userBadges = []
   userBadgesFail = false
+  userProgressFail = null
+  userProgressMetrics = [
+    { key: 'level', label: '等级', value: 10 },
+    { key: 'top_floor_count', label: '前排评论数', value: 101 },
+    { key: 'tip_out_coins', label: '累计打赏金币数', value: 5000 },
+  ]
   resetEarnedBadgesCache()
+  resetUserProgressCache()
 })
 
 afterEach(() => {
@@ -67,12 +89,12 @@ function getCardNames(): string[] {
 }
 
 describe('BadgeDexPage', () => {
-  it('默认卡片视图展示全部 34 条数据的计数、更新时间与第一页 12 张卡片', () => {
+  it('默认卡片视图展示全部 34 条数据的计数、更新时间与第一页 20 张卡片', () => {
     renderPage()
     expect(screen.getByTestId('result-count').textContent).toContain('34')
     expect(screen.getByText(/数据更新于 \d{4}-\d{2}-\d{2}/)).toBeInTheDocument()
-    expect(screen.getAllByTestId('badge-card')).toHaveLength(12)
-    expect(screen.getByTestId('page-status').textContent).toBe('第 1 / 3 页')
+    expect(screen.getAllByTestId('badge-card')).toHaveLength(20)
+    expect(screen.getByTestId('page-status').textContent).toBe('第 1 / 2 页')
   })
 
   it('切换表格视图，两种视图首页结果一致', () => {
@@ -81,10 +103,13 @@ describe('BadgeDexPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '表格' }))
     const rows = screen.getAllByTestId('badge-row')
-    expect(rows).toHaveLength(12)
+    expect(rows).toHaveLength(20)
     expect(screen.queryAllByTestId('badge-card')).toHaveLength(0)
     expect(screen.queryByTestId('badge-grid')).not.toBeInTheDocument()
     expect(rows[0].textContent).toContain(cardNames[0])
+    expect(screen.queryByRole('columnheader', { name: '获得率' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: '属性类型' })).not.toBeInTheDocument()
+    expect(rows[0].textContent).not.toContain('%')
     // 图标大小开关只属于卡片视图，表格视图下隐藏
     expect(screen.queryByRole('group', { name: '卡片图标大小' })).not.toBeInTheDocument()
   })
@@ -151,13 +176,17 @@ describe('BadgeDexPage', () => {
     const user = userEvent.setup()
     renderPage()
 
-    // 默认按获得率从高到低排序，首页第一张是「2Libra 一周年！」；卡片本身即按钮
+    // 未登录时没有进展数据，默认排序退化为名称升序，首页第一张是「2Libra 一周年！」
     await user.click(screen.getByRole('button', { name: '查看 2Libra 一周年！ 详情' }))
     const dialog = screen.getByRole('dialog')
     expect(
       within(dialog).getByText('2026 年 8 月 26 日（含）发布过一篇帖子或一条评论的用户。'),
     ).toBeInTheDocument()
-      expect(within(dialog).getByText('29.72%')).toBeInTheDocument()
+    expect(within(dialog).queryByText('29.72%')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('获得率')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('属性类型')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('佩戴属性')).not.toBeInTheDocument()
+    expect(within(dialog).getByText('属性说明')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '复制详情链接' })).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: '关闭' }))
@@ -187,7 +216,7 @@ describe('BadgeDexPage', () => {
     expect(screen.getByText('没有匹配的徽章')).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: '清空筛选' })[0])
     expect(screen.getByTestId('result-count').textContent).toContain('34')
-    expect(screen.getAllByTestId('badge-card')).toHaveLength(12)
+    expect(screen.getAllByTestId('badge-card')).toHaveLength(20)
   })
 
   it('等级多选筛选并显示已选条件', async () => {
@@ -209,13 +238,14 @@ describe('BadgeDexPage', () => {
     const user = userEvent.setup()
     const first = renderPage()
     await user.click(screen.getByRole('button', { name: '下一页' }))
-    expect(screen.getByTestId('page-status').textContent).toBe('第 2 / 3 页')
-    expect(getCardNames()[0]).toBe('寻找平衡')
+    expect(screen.getByTestId('page-status').textContent).toBe('第 2 / 2 页')
+    // 每页 20 条，第 2 页从名称升序的第 21 枚「前排打手」开始
+    expect(getCardNames()[0]).toBe('前排打手')
     first.unmount()
 
     renderPage('/badges?page=999')
     await waitFor(() =>
-      expect(screen.getByTestId('page-status').textContent).toBe('第 3 / 3 页'),
+      expect(screen.getByTestId('page-status').textContent).toBe('第 2 / 2 页'),
     )
   })
 
@@ -224,7 +254,7 @@ describe('BadgeDexPage', () => {
     renderPage('/badges?view=table')
 
     await user.click(screen.getByRole('button', { name: /条 \/ 页/ }))
-    await user.click(screen.getByRole('menuitemradio', { name: '48 条 / 页' }))
+    await user.click(screen.getByRole('menuitemradio', { name: '60 条 / 页' }))
     expect(screen.getAllByTestId('badge-row')).toHaveLength(34)
     expect(screen.getByTestId('page-status').textContent).toBe('第 1 / 1 页')
   })
@@ -249,11 +279,12 @@ describe('BadgeDexPage', () => {
     sessionUser = testUser
     // 2libra 一周年！（2libra_1）与篝火（followers）为已获得
     userBadges = ['2libra_1', 'followers']
-    renderPage()
+    // 固定按名称升序，避免默认的进展排序影响首张卡片
+    renderPage('/badges?sort=name-asc')
 
     const ownedCount = await screen.findByTestId('owned-count')
     expect(ownedCount.textContent).toContain('2')
-    // 默认排序首页第一张「2Libra 一周年！」带已获得标记
+    // 名称升序首页第一张「2Libra 一周年！」带已获得标记
     const firstCard = screen.getAllByTestId('badge-card')[0]
     expect(within(firstCard).getByTestId('earned-chip')).toBeInTheDocument()
 
@@ -273,7 +304,8 @@ describe('BadgeDexPage', () => {
   it('表格视图登录后增加获得状态列', async () => {
     sessionUser = testUser
     userBadges = ['2libra_1']
-    renderPage('/badges?view=table')
+    // 固定名称升序，首行才是已获得的「2Libra 一周年！」
+    renderPage('/badges?view=table&sort=name-asc')
 
     await screen.findByTestId('owned-count')
     expect(screen.getByRole('columnheader', { name: '获得状态' })).toBeInTheDocument()
@@ -318,6 +350,71 @@ describe('BadgeDexPage', () => {
 
     await waitFor(() => expect(screen.getByTestId('owned-count').textContent).toContain('2'))
     expect(screen.queryByTestId('earned-error')).not.toBeInTheDocument()
+  })
+
+  it('登录后默认按我的进展从高到低排序，无法量化的徽章排在最后', async () => {
+    sessionUser = testUser
+    renderPage()
+
+    // 常量：等级 10（已达）、前排评论 101（已达）、累计打赏 5000（需超过 5000 才算达成）
+    // 前两枚进度同为 100%，按名称升序排列；慷慨解囊为 5000/5001 紧随其后
+    await waitFor(() => expect(getCardNames()[0]).toBe('等级丰碑'))
+    expect(getCardNames().slice(0, 3)).toEqual(['等级丰碑', '前排打手', '慷慨解囊'])
+  })
+
+  it('兼容旧版接口下发的数字字符串常量', async () => {
+    sessionUser = testUser
+    userProgressMetrics = [
+      { key: 'level', label: '等级', value: '10' },
+      { key: 'top_floor_count', label: '前排评论数', value: '101' },
+    ]
+    renderPage()
+
+    // 两项都解析为已达成的 100%，排在最前；未解析时首张会是名称最小的「2Libra 一周年！」
+    await waitFor(() => expect(getCardNames().slice(0, 2)).toEqual(['等级丰碑', '前排打手']))
+  })
+
+  it('不再展示「我的进展」汇总卡片', async () => {
+    sessionUser = testUser
+    renderPage()
+
+    await screen.findByTestId('owned-count')
+    expect(screen.queryByTestId('progress-panel')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我的进展' })).not.toBeInTheDocument()
+  })
+
+  it('个人常量接口失败时页面仍可正常浏览', async () => {
+    sessionUser = testUser
+    userProgressFail = { status: 401, message: '2libra 登录态已过期，请重新登录' }
+    renderPage()
+
+    await screen.findByTestId('owned-count')
+    expect(screen.getAllByTestId('badge-card')).toHaveLength(20)
+    expect(screen.queryByText(/重新登录/)).not.toBeInTheDocument()
+  })
+
+  it('详情弹窗展示徽章对应的归一化条件与当前进度', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=go_scout_ahead')
+
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).getByText('我的进展')).toBeInTheDocument(),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('我的进展')).toBeInTheDocument()
+    expect(dialog.getByText('已达获取条件')).toBeInTheDocument()
+    expect(dialog.getByText('101 / >100')).toBeInTheDocument()
+  })
+
+  it('无法量化的徽章不展示进展，也不解释原因', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=capybara')
+
+    const dialog = within(await screen.findByRole('dialog'))
+    await waitFor(() => expect(dialog.getByText('获取条件')).toBeInTheDocument())
+    expect(dialog.queryByText('我的进展')).not.toBeInTheDocument()
+    expect(dialog.queryByText(/无法量化/)).not.toBeInTheDocument()
+    expect(dialog.queryByText(/个人常量无法判断/)).not.toBeInTheDocument()
   })
 
   it('初次获取失败时显示重试入口', async () => {

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from './AuthContext'
-import { consumeOAuthState, parseCallbackParams } from './oauth'
+import { consumeOAuthState, consumeOAuthVerifier, parseCallbackParams } from './oauth'
 import type { OAuthUser } from './types'
 
 type CallbackUiState = { kind: 'working' } | { kind: 'error'; message: string }
@@ -34,15 +34,20 @@ export default function AuthCallbackPage() {
         return
       }
       const expectedState = consumeOAuthState()
+      const verifier = consumeOAuthVerifier()
       if (expectedState === null || expectedState !== parsed.state) {
         setUi({ kind: 'error', message: '登录状态校验失败，请重新登录' })
+        return
+      }
+      if (verifier === null) {
+        setUi({ kind: 'error', message: 'PKCE 校验信息缺失，请重新登录' })
         return
       }
       try {
         const response = await fetch('/api/auth/exchange', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: parsed.code }),
+          body: JSON.stringify({ code: parsed.code, code_verifier: verifier }),
         })
         const data = (await response.json().catch(() => null)) as {
           user?: OAuthUser

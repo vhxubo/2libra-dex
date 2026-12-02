@@ -118,23 +118,6 @@ describe('图鉴弹窗筛选与全选当前', () => {
     expect(screen.getByText('找到 3 枚徽章 · 还可选 60 枚')).toBeInTheDocument()
   })
 
-  it('属性类型筛选与全选当前组合使用', async () => {
-    const user = userEvent.setup()
-    renderPage()
-    await user.click(screen.getByRole('button', { name: '从图鉴添加' }))
-    const attrGroup = screen.getByRole('group', { name: '按属性类型筛选' })
-
-    await user.click(within(attrGroup).getByRole('button', { name: '描述' }))
-    expect(screen.queryByRole('button', { name: '徽章甲' })).not.toBeInTheDocument()
-    expect(screen.getByText('找到 2 枚徽章 · 还可选 60 枚')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '全选当前' }))
-    expect(screen.getByRole('button', { name: '全选当前' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: '添加 2 枚' }))
-    expect(screen.getByRole('button', { name: '移除 徽章乙' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '移除 徽章丙' })).toBeInTheDocument()
-  })
-
   it('筛选结果为空或无剩余名额时全选当前禁用，重开弹窗时筛选重置', async () => {
     const user = userEvent.setup()
     renderPage()

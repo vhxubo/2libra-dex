@@ -3,15 +3,25 @@ import type { AuthConfig } from './types'
 export const OAUTH_AUTHORIZE_URL = 'https://2libra.com/oauth/authorize'
 
 const STATE_STORAGE_KEY = 'oauth_state'
+const VERIFIER_STORAGE_KEY = 'oauth_code_verifier'
 
-/** 构造 2libra 授权页跳转地址。 */
-export function buildAuthorizeUrl(config: AuthConfig, state: string): string {
+/**
+ * 授权申请的 scope：`profile` 覆盖 `/v1/me`，`read` 覆盖公开读端点
+ * （`/v1/users/:name/about` 属于 read 端点，只带 profile 的令牌会被 403 insufficient_scope）。
+ * 重新授权是整体替换，两个都要带上。
+ */
+const OAUTH_SCOPE = 'read profile'
+
+/** 构造 2libra 授权页跳转地址；v1 强制 PKCE S256。 */
+export function buildAuthorizeUrl(config: AuthConfig, state: string, codeChallenge: string): string {
   const params = new URLSearchParams({
     client_id: config.client_id,
     redirect_uri: config.redirect_uri,
     response_type: 'code',
-    scope: 'profile',
+    scope: OAUTH_SCOPE,
     state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
   })
   return `${OAUTH_AUTHORIZE_URL}?${params.toString()}`
 }
@@ -21,6 +31,23 @@ export function generateState(): string {
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export interface PkcePair {
+  verifier: string
+  challenge: string
+}
+
+const base64url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/** 生成 PKCE 密钥对：verifier 留在前端换取授权码，challenge 发给授权页。 */
+export async function generatePkce(): Promise<PkcePair> {
+  const bytes = new Uint8Array(48)
+  crypto.getRandomValues(bytes)
+  const verifier = base64url(bytes)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  return { verifier, challenge: base64url(new Uint8Array(digest)) }
 }
 
 export type OAuthCallbackParams =
@@ -42,10 +69,11 @@ export function parseCallbackParams(params: URLSearchParams): OAuthCallbackParam
   return { status: 'invalid' }
 }
 
-/** 记录本次授权的 state，供回跳后一次性校验。 */
-export function stashOAuthState(state: string): void {
+/** 记录本次授权的 state 与 PKCE verifier，供回跳后一次性校验。 */
+export function stashOAuthState(state: string, verifier: string): void {
   try {
     sessionStorage.setItem(STATE_STORAGE_KEY, state)
+    sessionStorage.setItem(VERIFIER_STORAGE_KEY, verifier)
   } catch {
     // sessionStorage 不可用时回跳校验必然失败，用户重新发起登录即可
   }
@@ -57,6 +85,17 @@ export function consumeOAuthState(): string | null {
     const state = sessionStorage.getItem(STATE_STORAGE_KEY)
     sessionStorage.removeItem(STATE_STORAGE_KEY)
     return state
+  } catch {
+    return null
+  }
+}
+
+/** 取出并清除 PKCE verifier；与 state 分开存储，避免旧回调复用。 */
+export function consumeOAuthVerifier(): string | null {
+  try {
+    const verifier = sessionStorage.getItem(VERIFIER_STORAGE_KEY)
+    sessionStorage.removeItem(VERIFIER_STORAGE_KEY)
+    return verifier
   } catch {
     return null
   }

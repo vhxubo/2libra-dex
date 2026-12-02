@@ -9,8 +9,9 @@ interface ApiEnvelope<T> {
   d?: T
 }
 
-interface TokenData {
+export interface TokenData {
   access_token: string
+  refresh_token?: string
   token_type: string
   expires_in: number
   scope: string
@@ -43,13 +44,54 @@ export function parseOAuthClientConfig(env: OAuthEnv): OAuthClientConfig | null 
   return { clientId, clientSecret, redirectUri }
 }
 
-/** 用授权码换取 access_token（用后即弃），再拉取用户资料。 */
-export async function exchangeCodeForUser(config: OAuthClientConfig, code: string): Promise<SessionUser> {
-  const token = await fetchToken(config, code)
-  return fetchMe(token.access_token)
+export interface ExchangeResult {
+  user: SessionUser
+  tokens: TokenData
 }
 
-async function fetchToken(config: OAuthClientConfig, code: string): Promise<TokenData> {
+/** 用授权码 + PKCE verifier 换取令牌，再拉取用户资料。 */
+export async function exchangeCodeForUser(
+  config: OAuthClientConfig,
+  code: string,
+  codeVerifier: string,
+): Promise<ExchangeResult> {
+  const tokens = await fetchToken(config, code, codeVerifier)
+  return { user: await fetchMe(tokens.access_token), tokens }
+}
+
+/** 用 refresh_token 换取新令牌；轮换后的 refresh_token 必须覆盖旧值。 */
+export async function refreshTokens(
+  config: OAuthClientConfig,
+  refreshToken: string,
+): Promise<TokenData> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+      }),
+    })
+  } catch {
+    throw new OAuthUnavailableError('无法连接 2libra 授权服务')
+  }
+  if (!response.ok) throw new OAuthUnavailableError('2libra 授权服务异常')
+  const envelope = (await response.json().catch(() => null)) as ApiEnvelope<TokenData> | null
+  if (envelope === null || envelope.c !== 0 || envelope.d?.access_token === undefined) {
+    throw new OAuthError(envelope?.m ?? '刷新令牌失败，请重新登录')
+  }
+  return envelope.d
+}
+
+async function fetchToken(
+  config: OAuthClientConfig,
+  code: string,
+  codeVerifier: string,
+): Promise<TokenData> {
   let response: Response
   try {
     response = await fetch(`${API_BASE}/oauth/token`, {
@@ -61,6 +103,7 @@ async function fetchToken(config: OAuthClientConfig, code: string): Promise<Toke
         client_id: config.clientId,
         client_secret: config.clientSecret,
         redirect_uri: config.redirectUri,
+        code_verifier: codeVerifier,
       }),
     })
   } catch {
@@ -77,7 +120,7 @@ async function fetchToken(config: OAuthClientConfig, code: string): Promise<Toke
 async function fetchMe(accessToken: string): Promise<SessionUser> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE}/oauth/me`, {
+    response = await fetch(`${API_BASE}/v1/me`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {

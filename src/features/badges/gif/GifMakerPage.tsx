@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { BADGES } from '../data'
-import { ATTR_TYPES, BADGE_LEVELS, type AttrType, type BadgeRecord, type BadgeLevel, type CardIconMode } from '../types'
+import { BADGE_LEVELS, type BadgeRecord, type BadgeLevel, type CardIconMode } from '../types'
 import { GifMakerTool } from './GifMakerTool'
 
 interface GifNavigationState { badgeIds?: string[]; iconMode?: CardIconMode }
@@ -47,7 +47,6 @@ export default function GifMakerPage() {
   const [pickerIds, setPickerIds] = useState<string[]>([])
   const [pickerQuery, setPickerQuery] = useState('')
   const [pickerLevels, setPickerLevels] = useState<BadgeLevel[]>([])
-  const [pickerAttrType, setPickerAttrType] = useState<AttrType | null>(null)
   const selectedIds = useMemo(() => new Set(selectedBadges.map((badge) => badge.id)), [selectedBadges])
   const pickerSelectedSet = useMemo(() => new Set(pickerIds), [pickerIds])
   const pickerBadges = useMemo(() => {
@@ -55,10 +54,9 @@ export default function GifMakerPage() {
     const levels = new Set(pickerLevels)
     return BADGES.filter((badge) =>
       (!query || badge.name.toLocaleLowerCase().includes(query) || badge.id.toLocaleLowerCase().includes(query))
-      && (levels.size === 0 || levels.has(badge.level))
-      && (pickerAttrType === null || badge.attrType === pickerAttrType),
+      && (levels.size === 0 || levels.has(badge.level)),
     )
-  }, [pickerQuery, pickerLevels, pickerAttrType])
+  }, [pickerQuery, pickerLevels])
   // 「全选当前」只收搜索 + 筛选后仍未加入的徽章，且不超过剩余名额
   const remainingCapacity = pickerCapacity - pickerIds.length
   const selectablePickerBadges = pickerBadges.filter((badge) => !selectedIds.has(badge.id) && !pickerSelectedSet.has(badge.id))
@@ -89,7 +87,7 @@ export default function GifMakerPage() {
         iconSourceOverride={iconSource}
         onIconSourceChange={setIconSource}
         onRemoveBadge={(id) => setSelectedBadges((prev) => prev.filter((badge) => badge.id !== id))}
-        onRequestAddBadges={(available) => { setPickerCapacity(available); setPickerIds([]); setPickerQuery(''); setPickerLevels([]); setPickerAttrType(null); setPickerOpen(true) }}
+        onRequestAddBadges={(available) => { setPickerCapacity(available); setPickerIds([]); setPickerQuery(''); setPickerLevels([]); setPickerOpen(true) }}
         onClearBadges={() => setSelectedBadges([])}
       />
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
@@ -114,12 +112,6 @@ export default function GifMakerPage() {
                 <PickerChip active={pickerLevels.length === 0} onClick={() => setPickerLevels([])}>全部等级</PickerChip>
                 {BADGE_LEVELS.map((level) => (
                   <PickerChip key={level} active={pickerLevels.includes(level)} onClick={() => togglePickerLevel(level)}>{level}</PickerChip>
-                ))}
-              </div>
-              <div role="group" aria-label="按属性类型筛选" className="inline-flex items-center rounded-md border border-input bg-card p-0.5">
-                <PickerChip active={pickerAttrType === null} onClick={() => setPickerAttrType(null)}>全部属性</PickerChip>
-                {ATTR_TYPES.map((attrType) => (
-                  <PickerChip key={attrType} active={pickerAttrType === attrType} onClick={() => setPickerAttrType(pickerAttrType === attrType ? null : attrType)}>{attrType}</PickerChip>
                 ))}
               </div>
               <Button type="button" size="sm" variant="outline" className="ms-auto" disabled={selectAllDisabled} onClick={selectAllCurrent}>全选当前</Button>

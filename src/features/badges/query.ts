@@ -1,5 +1,6 @@
 import type { SortingState } from '@tanstack/react-table'
-import type { AttrType, BadgeLevel, BadgeRecord, EarnedFilter, SortKey } from './types'
+import type { BadgeProgress } from './progressRules'
+import type { BadgeLevel, BadgeRecord, EarnedFilter, SortKey } from './types'
 import { DEFAULT_SORT_KEY } from './types'
 
 export interface BadgeFilters {
@@ -7,8 +8,6 @@ export interface BadgeFilters {
   q: string
   /** 选中的等级，空数组表示全部 */
   levels: BadgeLevel[]
-  /** 属性类型，null 表示全部 */
-  attrType: AttrType | null
   /** 登录用户的获得状态筛选；earnedIds 为 null 时忽略 */
   earned: EarnedFilter
   /** 已获得徽章 id 集合，null 表示数据不可用（未登录/加载失败） */
@@ -18,7 +17,6 @@ export interface BadgeFilters {
 export const EMPTY_FILTERS: BadgeFilters = {
   q: '',
   levels: [],
-  attrType: null,
   earned: 'all',
   earnedIds: null,
 }
@@ -51,7 +49,6 @@ export function filterBadges(badges: BadgeRecord[], filters: BadgeFilters): Badg
   return badges.filter(
     (badge) =>
       (filters.levels.length === 0 || filters.levels.includes(badge.level)) &&
-      (filters.attrType === null || badge.attrType === filters.attrType) &&
       matchesEarned(badge.id, filters) &&
       matchesQuery(badge, filters.q),
   )
@@ -61,29 +58,52 @@ function compareById(a: BadgeRecord, b: BadgeRecord): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 }
 
+/** 名称升序；同名以 ID 稳定排序，作为所有排序的最终回退。 */
+function compareByName(a: BadgeRecord, b: BadgeRecord): number {
+  return a.name.localeCompare(b.name, 'zh-Hans-CN') || compareById(a, b)
+}
+
 const SORT_COMPARATORS: Record<
-  SortKey,
+  Exclude<SortKey, 'progress-desc'>,
   (a: BadgeRecord, b: BadgeRecord) => number
 > = {
-  'rate-asc': (a, b) => a.rate - b.rate || compareById(a, b),
-  'rate-desc': (a, b) => b.rate - a.rate || compareById(a, b),
-  'name-asc': (a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN') || compareById(a, b),
+  'name-asc': compareByName,
   'name-desc': (a, b) => b.name.localeCompare(a.name, 'zh-Hans-CN') || compareById(a, b),
 }
 
-/** 排序；同值以 ID 稳定排序。 */
-export function sortBadges(badges: BadgeRecord[], sort: SortKey): BadgeRecord[] {
-  return [...badges].sort(SORT_COMPARATORS[sort])
+/**
+ * 徽章的进展比例；无法由个人常量量化（或进展未拉取）时返回 -1，
+ * 让这类徽章统一排在「按进展排序」的最后。
+ */
+function progressRatio(
+  progress: ReadonlyMap<string, BadgeProgress> | null,
+  id: string,
+): number {
+  const item = progress?.get(id)
+  if (item === undefined || item.status !== 'measured') return -1
+  return item.ratio
 }
 
-/** 获得率显示：直接添加 %，例如 0.01 -> 0.01%。 */
-export function formatRate(rate: number): string {
-  return `${rate}%`
+/**
+ * 排序：进展比例降序，同比例按名称升序、再按 ID。
+ * 进展不可用（未登录/未拉取）时全部比例为 -1，整体退化为名称升序，
+ * 保证列表顺序始终稳定可预期，不依赖采集到的获得率。
+ */
+export function sortBadges(
+  badges: BadgeRecord[],
+  sort: SortKey,
+  progress: ReadonlyMap<string, BadgeProgress> | null = null,
+): BadgeRecord[] {
+  if (sort === 'progress-desc') {
+    return [...badges].sort(
+      (a, b) => progressRatio(progress, b.id) - progressRatio(progress, a.id) || compareByName(a, b),
+    )
+  }
+  return [...badges].sort(SORT_COMPARATORS[sort])
 }
 
 const SORT_KEY_BY_COLUMN: Record<string, { asc: SortKey; desc: SortKey }> = {
   name: { asc: 'name-asc', desc: 'name-desc' },
-  rate: { asc: 'rate-asc', desc: 'rate-desc' },
 }
 
 /** 表格视图：把全局排序键映射为 TanStack Table 受控排序状态。 */

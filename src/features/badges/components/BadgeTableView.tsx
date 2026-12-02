@@ -18,11 +18,13 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { useOverflowTitle } from '@/lib/useOverflowTitle'
-import { formatRate, sortingStateFromKey, sortKeyFromSortingState } from '../query'
+import { sortingStateFromKey, sortKeyFromSortingState } from '../query'
 import type { BadgeRecord, SortKey } from '../types'
 import { BadgeImage } from './BadgeImage'
+import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
 import { LevelChip } from './LevelChip'
+import type { BadgeProgress } from '../progressRules'
 
 interface BadgeTableViewProps {
   items: BadgeRecord[]
@@ -31,6 +33,8 @@ interface BadgeTableViewProps {
   onOpen: (id: string) => void
   /** 登录用户的已获得徽章集合；非 null 时增加获得状态列。 */
   earnedIds: ReadonlySet<string> | null
+  /** 逐徽章匹配结果；非 null 时增加进展列。 */
+  progress: ReadonlyMap<string, BadgeProgress> | null
 }
 
 function BadgeNameCell({ badge }: { badge: BadgeRecord }) {
@@ -67,7 +71,14 @@ function ClampedTextCell({ text }: { text: string }) {
   )
 }
 
-export function BadgeTableView({ items, sort, onSortChange, onOpen, earnedIds }: BadgeTableViewProps) {
+export function BadgeTableView({
+  items,
+  sort,
+  onSortChange,
+  onOpen,
+  earnedIds,
+  progress,
+}: BadgeTableViewProps) {
   // TanStack Table 的可变实例 API 不支持编译器自动 memo；保持本组件逐次渲染。
   'use no memo'
 
@@ -102,24 +113,27 @@ export function BadgeTableView({ items, sort, onSortChange, onOpen, earnedIds }:
             } satisfies ColumnDef<BadgeRecord>,
           ]
         : []),
-      {
-        id: 'rate',
-        accessorKey: 'rate',
-        header: '获得率',
-        enableSorting: true,
-        cell: ({ getValue }) => (
-          <span className="font-medium tabular-nums">{formatRate(getValue<number>())}</span>
-        ),
-      },
-      {
-        id: 'attrType',
-        accessorKey: 'attrType',
-        header: '属性类型',
-        enableSorting: false,
-        cell: ({ getValue }) => (
-          <span className="text-muted-foreground">{getValue<string>()}</span>
-        ),
-      },
+      ...(progress !== null
+        ? [
+            {
+              id: 'progress',
+              header: '我的进展',
+              enableSorting: false,
+              cell: ({ row }: { row: { original: BadgeRecord } }) => {
+                const item = progress.get(row.original.id)
+                // 无法由个人常量判断的徽章不展示进展，与卡片保持一致
+                if (item === undefined || item.status === 'unmeasurable') {
+                  return <span className="text-xs text-muted-foreground">—</span>
+                }
+                return (
+                  <div className="w-36">
+                    <BadgeProgressView progress={item} />
+                  </div>
+                )
+              },
+            } satisfies ColumnDef<BadgeRecord>,
+          ]
+        : []),
       {
         id: 'condition',
         accessorKey: 'condition',
@@ -150,7 +164,7 @@ export function BadgeTableView({ items, sort, onSortChange, onOpen, earnedIds }:
         ),
       },
     ],
-    [onOpen, earnedIds],
+    [onOpen, earnedIds, progress],
   )
 
   const sorting: SortingState = sortingStateFromKey(sort)

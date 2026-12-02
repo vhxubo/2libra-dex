@@ -1,11 +1,13 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { BadgeRecord, CardIconMode } from '../types'
-import { formatRate } from '../query'
+import { RETIRED_BADGE_IDS, type BadgeRecord, type CardIconMode } from '../types'
 import { useOverflowTitle } from '@/lib/useOverflowTitle'
 import { BadgeImage } from './BadgeImage'
+import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
 import { LevelChip } from './LevelChip'
+import { RetiredMark } from './RetiredMark'
+import type { BadgeProgress } from '../progressRules'
 
 interface BadgeCardProps {
   badge: BadgeRecord
@@ -18,6 +20,8 @@ interface BadgeCardProps {
   iconMode?: CardIconMode
   /** 登录用户已获得该徽章时传入 true，展示状态标记。 */
   earned?: boolean
+  /** 登录用户在该徽章上的逐条匹配结果；未拉取到常量时不传。 */
+  progress?: BadgeProgress | null
 }
 
 export function BadgeCard({
@@ -28,10 +32,12 @@ export function BadgeCard({
   onToggleSelect,
   iconMode = 'small',
   earned = false,
+  progress = null,
 }: BadgeCardProps) {
   const nameRef = useOverflowTitle<HTMLHeadingElement>(badge.name)
   const conditionRef = useOverflowTitle<HTMLParagraphElement>(badge.condition)
   const attrRef = useOverflowTitle<HTMLParagraphElement>(badge.attr)
+  const retired = RETIRED_BADGE_IDS.has(badge.id)
 
   const handleClick = () => {
     if (selectMode) {
@@ -61,11 +67,13 @@ export function BadgeCard({
         selectMode && selected && 'border-primary ring-2 ring-primary/30 hover:border-primary',
       )}
     >
+      {retired && <RetiredMark />}
       {selectMode && (
         <span
           aria-hidden
           className={cn(
-            'absolute right-3 top-3 flex size-5 items-center justify-center rounded-md border transition-colors',
+            'absolute right-3 top-3 z-10 flex size-5 items-center justify-center rounded-md border transition-colors',
+            retired && 'left-3 right-auto',
             selected
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-card text-transparent',
@@ -88,12 +96,6 @@ export function BadgeCard({
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <LevelChip level={badge.level} className="shrink-0" />
             {earned && <EarnedChip className="shrink-0" />}
-            <span className="whitespace-nowrap">
-              获得率{' '}
-              <span className="font-semibold tabular-nums text-foreground">
-                {formatRate(badge.rate)}
-              </span>
-            </span>
           </div>
         </div>
       </div>
@@ -103,13 +105,11 @@ export function BadgeCard({
       >
         {badge.condition}
       </p>
+      {progress !== null && <BadgeProgressView progress={progress} className="mt-auto" />}
       <p
         ref={attrRef}
         className="mt-auto line-clamp-1 border-t border-border/70 pt-2.5 text-xs leading-relaxed text-muted-foreground"
       >
-        <span className="mr-1.5 rounded bg-muted px-1 py-0.5 font-medium text-foreground/80">
-          {badge.attrType}
-        </span>
         {badge.attr}
       </p>
     </article>

@@ -1,10 +1,8 @@
 import {
-  ATTR_TYPES,
   BADGE_LEVELS,
   DEFAULT_SORT_KEY,
   EARNED_FILTER_OPTIONS,
   SORT_OPTIONS,
-  type AttrType,
   type BadgeLevel,
   type CardIconMode,
   type EarnedFilter,
@@ -16,7 +14,6 @@ import {
 export interface BadgeUrlState {
   q: string
   levels: BadgeLevel[]
-  attrType: AttrType | null
   /** 登录用户的获得状态筛选；未登录时等同 all。 */
   earned: EarnedFilter
   sort: SortKey
@@ -29,7 +26,6 @@ export interface BadgeUrlState {
 export const DEFAULT_URL_STATE: BadgeUrlState = {
   q: '',
   levels: [],
-  attrType: null,
   earned: 'all',
   sort: DEFAULT_SORT_KEY,
   view: 'card',
@@ -65,7 +61,6 @@ export function parseBadgeSearchParams(params: URLSearchParams): BadgeUrlState {
   return {
     q: params.get('q') ?? '',
     levels: parseLevelsParam(params.get('level')),
-    attrType: ATTR_TYPES.find((attrType) => params.get('attr') === attrType) ?? null,
     earned: EARNED_VALUES.includes(earnedRaw as EarnedFilter)
       ? (earnedRaw as EarnedFilter)
       : 'all',
@@ -82,7 +77,6 @@ export function badgeStateToSearchParams(state: BadgeUrlState): URLSearchParams 
   const params = new URLSearchParams()
   if (state.q.trim()) params.set('q', state.q)
   if (state.levels.length > 0) params.set('level', state.levels.join(','))
-  if (state.attrType !== null) params.set('attr', state.attrType)
   if (state.earned !== 'all') params.set('earned', state.earned)
   if (state.sort !== DEFAULT_SORT_KEY) params.set('sort', state.sort)
   if (state.view !== 'card') params.set('view', state.view)

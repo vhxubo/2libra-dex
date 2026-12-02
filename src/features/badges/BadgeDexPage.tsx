@@ -8,14 +8,15 @@ import { BadgeDetailDialog } from './components/BadgeDetailDialog'
 import { BadgeTableView } from './components/BadgeTableView'
 import { BadgeToolbar } from './components/BadgeToolbar'
 import {
-  ATTR_TYPE_COUNTS,
   BADGES,
   BADGE_COUNT,
   BADGE_UPDATED_AT,
   LEVEL_COUNTS,
 } from './data'
 import { filterBadges, sortBadges } from './query'
+import { evaluateBadgeProgress } from './progressRules'
 import { useEarnedBadges } from './useEarnedBadges'
+import { useUserProgress } from './useUserProgress'
 import { useOverflowTitle } from '@/lib/useOverflowTitle'
 import {
   badgeStateToSearchParams,
@@ -23,7 +24,7 @@ import {
   parseBadgeSearchParams,
   type BadgeUrlState,
 } from './urlState'
-import type { AttrType, BadgeLevel, CardIconMode, EarnedFilter, SortKey, ViewMode } from './types'
+import type { BadgeLevel, CardIconMode, EarnedFilter, SortKey, ViewMode } from './types'
 import { PAGE_SIZE_OPTIONS } from './types'
 
 const DEFAULT_PAGE_SIZE: number = PAGE_SIZE_OPTIONS[0]
@@ -94,13 +95,6 @@ function FilterChips({ state, earnedAvailable, onRemove, onClearAll }: FilterChi
         onRemove({ levels: state.levels.filter((item) => item !== level) }),
     })
   })
-  if (state.attrType !== null) {
-    chips.push({
-      key: 'attr',
-      label: `属性类型 ${state.attrType}`,
-      remove: () => onRemove({ attrType: null }),
-    })
-  }
   // 未登录时获得状态筛选不生效，也不展示对应标签
   if (state.earned !== 'all' && earnedAvailable) {
     chips.push({
@@ -146,25 +140,40 @@ export default function BadgeDexPage() {
   const navigate = useNavigate()
   const { earnedIds, enabled: earnedEnabled, loading: earnedLoading, error: earnedError, refresh } =
     useEarnedBadges()
+  // 进展只用于卡片/表格/详情的逐徽章展示与默认排序，不再有独立汇总卡片。
+  const { constants: progressConstants, refresh: refreshProgress } = useUserProgress()
+  const refreshAll = useCallback(() => {
+    void refresh()
+    void refreshProgress()
+  }, [refresh, refreshProgress])
   const ownedCount = useMemo(
     () => (earnedIds === null ? 0 : BADGES.filter((badge) => earnedIds.has(badge.id)).length),
     [earnedIds],
   )
+  // 个人常量 → 每枚徽章逐条匹配结果；只有常量拉取成功后才展示进展。
+  const badgeProgress = useMemo(() => {
+    if (progressConstants === null) return null
+    return new Map(
+      BADGES.map((badge) => [
+        badge.id,
+        evaluateBadgeProgress(badge.id, progressConstants.values, progressConstants.labels),
+      ]),
+    )
+  }, [progressConstants])
 
   const filtered = useMemo(
     () =>
       filterBadges(BADGES, {
         q: state.q,
         levels: state.levels,
-        attrType: state.attrType,
         earned: state.earned,
         earnedIds,
       }),
-    [state.q, state.levels, state.attrType, state.earned, earnedIds],
+    [state.q, state.levels, state.earned, earnedIds],
   )
   const sorted = useMemo(
-    () => sortBadges(filtered, state.sort),
-    [filtered, state.sort],
+    () => sortBadges(filtered, state.sort, badgeProgress),
+    [filtered, state.sort, badgeProgress],
   )
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
@@ -196,10 +205,6 @@ export default function BadgeDexPage() {
         page: 1,
       }),
     [update, state.levels],
-  )
-  const handleAttrTypeChange = useCallback(
-    (attrType: AttrType | null) => update({ attrType, page: 1 }),
-    [update],
   )
   const handleEarnedChange = useCallback(
     (earned: EarnedFilter) => update({ earned, page: 1 }),
@@ -277,7 +282,6 @@ export default function BadgeDexPage() {
       <BadgeToolbar
         q={state.q}
         levels={state.levels}
-        attrType={state.attrType}
         earned={state.earned}
         earnedAvailable={earnedIds !== null}
         ownedCount={ownedCount}
@@ -286,10 +290,8 @@ export default function BadgeDexPage() {
         view={state.view}
         iconMode={state.iconMode}
         levelCounts={LEVEL_COUNTS}
-        attrTypeCounts={ATTR_TYPE_COUNTS}
         onQueryChange={handleQueryChange}
         onToggleLevel={handleToggleLevel}
-        onAttrTypeChange={handleAttrTypeChange}
         onEarnedChange={handleEarnedChange}
         onSortChange={handleSortChange}
         onViewChange={handleViewChange}
@@ -324,7 +326,7 @@ export default function BadgeDexPage() {
               size="sm"
               data-testid="refresh-earned"
               disabled={earnedLoading}
-              onClick={() => void refresh()}
+              onClick={refreshAll}
               className="h-8 gap-1.5 px-2"
             >
               <RefreshCw className={`size-3.5 ${earnedLoading ? 'animate-spin' : ''}`} aria-hidden />
@@ -363,6 +365,7 @@ export default function BadgeDexPage() {
                 onToggleSelect={handleToggleSelect}
                 iconMode={state.iconMode}
                 earned={earnedIds?.has(badge.id) ?? false}
+                progress={badgeProgress?.get(badge.id) ?? null}
               />
             ))}
           </div>
@@ -373,6 +376,7 @@ export default function BadgeDexPage() {
             onSortChange={handleSortChange}
             onOpen={(id) => update({ badgeId: id })}
             earnedIds={earnedIds}
+            progress={badgeProgress}
           />
         )}
       </div>
@@ -428,6 +432,9 @@ export default function BadgeDexPage() {
         badgeId={state.badgeId}
         iconMode={state.iconMode}
         earned={activeBadge !== undefined && earnedIds?.has(activeBadge.id) === true}
+        progress={
+          activeBadge === undefined ? null : badgeProgress?.get(activeBadge.id) ?? null
+        }
         onOpenChange={(open) => {
           if (!open) update({ badgeId: null })
         }}

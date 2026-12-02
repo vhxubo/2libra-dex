@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { buildAuthorizeUrl, generateState, stashOAuthState } from './oauth'
+import { buildAuthorizeUrl, generatePkce, generateState, stashOAuthState } from './oauth'
 import type { AuthConfig, OAuthUser } from './types'
 
 type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
@@ -62,8 +62,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const config = (await response.json()) as AuthConfig
     const state = generateState()
-    stashOAuthState(state)
-    window.location.href = buildAuthorizeUrl(config, state)
+    const { verifier, challenge } = await generatePkce()
+    stashOAuthState(state, verifier)
+    window.location.href = buildAuthorizeUrl(config, state, challenge)
   }, [])
 
   const logout = useCallback(async () => {
