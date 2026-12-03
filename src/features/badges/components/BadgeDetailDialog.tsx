@@ -166,9 +166,6 @@ export function BadgeDetailDialog({
             {copyState === 'done' ? <Check aria-hidden /> : <Link2 aria-hidden />}
             {copyState === 'done' ? '已复制链接' : copyState === 'fail' ? '复制失败' : '复制详情链接'}
           </Button>
-          <DialogClose asChild>
-            <Button variant="ghost">关闭</Button>
-          </DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

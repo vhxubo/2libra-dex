@@ -138,14 +138,32 @@ export default function BadgeDexPage() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const navigate = useNavigate()
-  const { earnedIds, enabled: earnedEnabled, loading: earnedLoading, error: earnedError, refresh } =
-    useEarnedBadges()
+  const {
+    earnedIds,
+    enabled: earnedEnabled,
+    loading: earnedLoading,
+    error: earnedError,
+    lastUpdated: earnedLastUpdated,
+    refresh,
+  } = useEarnedBadges()
   // 进展只用于卡片/表格/详情的逐徽章展示与默认排序，不再有独立汇总卡片。
-  const { constants: progressConstants, refresh: refreshProgress } = useUserProgress()
+  const {
+    constants: progressConstants,
+    loading: progressLoading,
+    error: progressError,
+    lastUpdated: progressLastUpdated,
+    refresh: refreshProgress,
+  } = useUserProgress()
   const refreshAll = useCallback(() => {
     void refresh()
     void refreshProgress()
   }, [refresh, refreshProgress])
+  const dataBusy = earnedLoading || progressLoading
+  const dataFailed = earnedError || progressError
+  const earnedRetained = earnedError && earnedIds !== null
+  const retainedFailure =
+    earnedRetained || (progressError && progressConstants !== null && !earnedRetained)
+  const lastUpdated = Math.max(earnedLastUpdated ?? 0, progressLastUpdated ?? 0) || null
   const ownedCount = useMemo(
     () => (earnedIds === null ? 0 : BADGES.filter((badge) => earnedIds.has(badge.id)).length),
     [earnedIds],
@@ -312,7 +330,7 @@ export default function BadgeDexPage() {
                 你已获得{' '}
                 <span className="font-semibold tabular-nums text-foreground">{ownedCount}</span> 枚
               </p>
-            ) : earnedError ? (
+            ) : dataFailed ? (
               <p data-testid="earned-error" role="status" className="text-sm text-destructive">
                 获得状态获取失败
               </p>
@@ -325,16 +343,26 @@ export default function BadgeDexPage() {
               variant="ghost"
               size="sm"
               data-testid="refresh-earned"
-              disabled={earnedLoading}
+              disabled={dataBusy}
+              title="同时刷新获得状态和个人进展"
               onClick={refreshAll}
               className="h-8 gap-1.5 px-2"
             >
-              <RefreshCw className={`size-3.5 ${earnedLoading ? 'animate-spin' : ''}`} aria-hidden />
-              {earnedLoading ? '获取中…' : earnedError ? '重试获取' : '刷新获得状态'}
+              <RefreshCw className={`size-3.5 ${dataBusy ? 'animate-spin' : ''}`} aria-hidden />
+              {dataBusy ? '获取中…' : dataFailed ? '重试获取' : '刷新获得状态'}
             </Button>
-            {earnedError && earnedIds !== null && (
+            {retainedFailure && (
               <p data-testid="earned-error" role="status" className="text-sm text-destructive">
                 刷新失败，保留上次结果
+              </p>
+            )}
+            {lastUpdated !== null && (
+              <p data-testid="user-data-updated" className="whitespace-nowrap text-xs text-muted-foreground">
+                个人数据更新于{' '}
+                {new Date(lastUpdated).toLocaleTimeString('zh-CN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
               </p>
             )}
           </div>

@@ -10,6 +10,7 @@
 - Tailwind CSS 4 + shadcn/ui 风格组件(Radix primitives)+ Lucide 图标
 - TanStack Table(表格视图)、React Router(URL 状态同步)
 - Cloudflare Worker(登录 API:`/api/auth/*`)+ 静态资产部署
+- PWA(Web App Manifest + Service Worker,可安装、离线回退)
 - Vitest + React Testing Library
 - pnpm 管理依赖
 
@@ -36,6 +37,18 @@
 
 字段含义保持采集时的定义:`id / name / icon / level(T0–T3) / rate(采集到的获得率,%) / condition(获取条件) / attrType(佩戴属性·描述) / attr(属性文本)`。由于采集到的获得率不准确,页面(卡片、详情、表格)不展示该数值,排序也不再使用;`rate` 仅作为采集原值保留在数据中。`attrType` 同样不在徽章信息中展示,也不再提供筛选(工具栏、GIF 选择弹窗与 URL 参数均已移除),仅作为采集字段保留;页面只展示 `attr` 属性文本。
 
+### PWA 与离线缓存
+
+- `public/manifest.webmanifest`:应用名、短名、`start_url: /`、`display: standalone`、主题/背景色与四组图标(192/512、maskable、apple-touch)。`index.html` 链接 manifest 与 iOS 元信息,浏览器可"安装到桌面/主屏幕"。
+- `public/icons/`:由 `favicon.svg` 生成的 PNG 图标;`icon-maskable-512.png` 为纯蓝底 + 安全区内图形,适配 Android 自适应图标。
+- `public/sw.js`:一个 Service Worker 同时负责 PWA 外壳与图标缓存。
+  - 应用外壳:install 预缓存 `/`、`index.html`、manifest 与图标(单个失败不阻断安装);导航请求 network-first,离线回退缓存的 `index.html`,SPA 子路由可直接打开;`/assets/**`、`/icons/**`、favicon 与 manifest 走 cache-first。
+  - 图标:图标托管在 2libra 的 R2(`https://r2.2libra.com/badge/...`,小图标在 `svg/` 子目录),只增不改,因此上游 `r2.2libra.com/badge/**` 与同源兜底代理 `/api/badge-icon` 走 cache-first、命中不回源;只缓存成功响应,新增图标当日即可用。
+  - API(`/api/**`,图标代理除外)与非同源请求一律放行,不缓存会话等动态数据;其他缓存前缀不触碰。
+  - 缓存名 `badge-icons-v1` / `2libra-shell-v1`,`activate` 清理同前缀旧版本;改策略时递增版本号即可整体失效。
+- `src/lib/pwa.ts`:`registerPwa()` 在 `load` 之后注册 SW,不支持或注册失败时静默降级。`src/main.tsx` 调用。
+- 首次在线访问后,再次打开(含刷新、重开标签页、离线)可从 Cache Storage 命中外壳与已访问过的资源;GIF 生成时 `fetchIconBlob` 的直连请求同样被图标缓存命中。
+
 ### 潘多拉事件数据
 
 `pandora.json` 是潘多拉事件页的唯一数据源,同样构建时导入(`src/features/pandora/data.ts`),文件结构为 `{ meta: { eventCount }, events: [...] }`,每条事件保留 `id / payload / created_at`,`payload` 内含 `rarity(bronze·silver·gold·purple) / tier_code / event_code / event_name / event_title / rolled_value(可为 null)`。数据按 `created_at` 从新到旧存放,页面不展示时间列,`created_at` 仅作同稀有度/同 tier_code 内的排序回退;`message` 字段与 `event_name：event_title` 重复,接入时丢弃。
@@ -59,11 +72,11 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   tokens.ts              # 2libra 令牌 AES-GCM 加解密与过期判断
   tsconfig.json          # worker 独立类型检查配置
 .dev.vars                # 本地开发密钥(gitignore)
-public/                  # favicon 等静态资源
+public/                  # favicon、manifest.webmanifest、icons/(PWA 图标)、sw.js(PWA Service Worker)
 src/
   app/                   # 应用外壳:导航、页脚、路由、主题切换按钮
   components/            # 共享组件:ui/(shadcn 风格)、Pagination
-  lib/                   # theme.ts(主题读写)、useOverflowTitle.ts、utils.ts
+  lib/                   # theme.ts(主题读写)、pwa.ts(SW 注册)、useOverflowTitle.ts、utils.ts
   features/auth/         # 登录业务模块
     types.ts oauth.ts    # 类型与纯函数(授权地址、state 存取、回调解析)
     AuthContext.tsx      # 会话状态 Provider(login/logout/refresh)
@@ -76,8 +89,9 @@ src/
     urlState.ts          # URL 查询参数解析与序列化
     components/          # 卡片、表格视图、详情弹窗、筛选工具栏、BadgeProgressView
     progressRules.ts     # 34 枚徽章条件 → 常量 key/阈值/比较符的归一化规则与匹配
-    useEarnedBadges.ts   # 已获得徽章缓存(5 分钟)与手动刷新
-    useUserProgress.ts   # 全量个人常量缓存(5 分钟)与手动刷新
+    userDataCache.ts     # 个人数据缓存(内存 + localStorage)公共逻辑
+    useEarnedBadges.ts   # 已获得徽章缓存、后台校验、定时刷新与手动刷新
+    useUserProgress.ts   # 全量个人常量缓存、后台校验、定时刷新与手动刷新
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
   features/sources/      # 数据来源页
@@ -144,7 +158,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 ### 已获得徽章(登录后)
 
-登录成功后,前端调用 `/api/auth/user-badges`,Worker 以会话中的用户名请求开放 API `GET /api/v1/users/{用户名}/badges`,从 `item.badge.code` 提取已获得徽章并去重排序(不再解析用户主页 HTML)。前端缓存 5 分钟,也可通过图鉴中的「刷新获得状态」手动绕过缓存;图鉴卡片/表格/详情弹窗展示「已获得」标记,并可在工具栏按 全部/已获得/未获得 筛选(URL 参数 `earned`);未登录或拉取失败时筛选与标记自动隐藏,已有结果在刷新失败时继续保留并提供重试入口,不影响基础图鉴功能。
+登录成功后,前端调用 `/api/auth/user-badges`,Worker 以会话中的用户名请求开放 API `GET /api/v1/users/{用户名}/badges`,从 `item.badge.code` 提取已获得徽章并去重排序(不再解析用户主页 HTML)。图鉴卡片/表格/详情弹窗展示「已获得」标记,并可在工具栏按 全部/已获得/未获得 筛选(URL 参数 `earned`);未登录或拉取失败时筛选与标记自动隐藏,已有结果在刷新失败时继续保留并提供重试入口,不影响基础图鉴功能。缓存与刷新策略见下方「个人数据缓存与刷新」。
 
 ### 个人常量与进展(登录后)
 
@@ -152,7 +166,18 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 图鉴的「我的进展」不再展示零散常量,而是**逐枚徽章匹配**:Worker 把白名单内的全部数值常量(`value` 为 number)从 `/api/auth/user-progress` 返回,前端 `progressRules.ts` 把 34 枚徽章的获取条件归一化为「常量 key + 阈值 + 比较符」——`gte` 对应「达到 / 及以上」,`gt` 对应「超过」(整数需 `target + 1` 才达标)。例如「评论占前排(楼层前 3)超过 100」→ `top_floor_count > 100`,「累计打赏超过 5000 金币」→ `tip_out_coins > 5000`;多属性徽章取最低一项作为整体进度。随机掉落、限时活动、人工授予、历史时间点类徽章明确标记为「无法量化」,不猜测达标结果。匹配结果按徽章展示在卡片、表格的「我的进展」列与详情弹窗,并作为默认排序依据;页面上不再有汇总用的「我的进展」卡片。近似映射(如 `review_count` 对应检定数、`heart_reaction_out` 对应发出的 ❤️、`collected_count` 对应收藏帖子数)在详情里给出提示。
 
-`/api/auth/user-progress` 读的始终是**当前登录用户自己**的介绍(用户名取自会话,不接收前端传入的用户名),开放 API 也没有 `GET /v1/me/about` 这样的本人专用读端点,读本人介绍与读他人介绍共用 `GET /v1/users/:userName/about`。带令牌调用因此能读到 `is_public:false` 的私有介绍(匿名会 404);只暴露白名单 key 与中文标签,不返回介绍正文。令牌缺少 `read` scope 时该端点返回 `403 insufficient_scope`,Worker 会先降级匿名读一次公开介绍,匿名也读不到(私有介绍)才返回 401 请用户重新授权。常量是渲染素材而非账户余额接口,查金币余额请用 `GET /api/v1/me/coins/balance`。前端同样缓存 5 分钟;拉取失败时不展示进展、默认排序退化为获得率从高到低,不影响图鉴浏览,「刷新获得状态」会一并刷新进展;旧会话缺少令牌快照或令牌密文解不开时接口直接 401,重新登录一次即可恢复。前端同时兼容旧版 Worker 下发的数字字符串常量。
+`/api/auth/user-progress` 读的始终是**当前登录用户自己**的介绍(用户名取自会话,不接收前端传入的用户名),开放 API 也没有 `GET /v1/me/about` 这样的本人专用读端点,读本人介绍与读他人介绍共用 `GET /v1/users/:userName/about`。带令牌调用因此能读到 `is_public:false` 的私有介绍(匿名会 404);只暴露白名单 key 与中文标签,不返回介绍正文。令牌缺少 `read` scope 时该端点返回 `403 insufficient_scope`,Worker 会先降级匿名读一次公开介绍,匿名也读不到(私有介绍)才返回 401 请用户重新授权。常量是渲染素材而非账户余额接口,查金币余额请用 `GET /api/v1/me/coins/balance`。拉取失败时不展示进展、默认排序退化为名称升序,不影响图鉴浏览;旧会话缺少令牌快照或令牌密文解不开时接口直接 401,重新登录一次即可恢复。前端同时兼容旧版 Worker 下发的数字字符串常量。
+
+### 个人数据缓存与刷新
+
+已获得徽章与个人常量共用 `src/features/badges/userDataCache.ts` 的缓存策略:
+
+- **缓存**:成功响应按用户名存入内存 + `localStorage`(键 `2libra:user-badges:{用户名}` / `2libra:user-progress:{用户名}`),同用户并发请求合并;超过 24 小时的缓存不再展示。localStorage 不可用时自动降级为纯内存。
+- **进入页面**:先展示缓存(即使已过旧的 5 分钟口径),再后台校验;距上次成功获取不足 30 秒不重复回源,避免路由来回切换打爆接口。因此重新进入、刷新标签页都能立即看到数据并自动跟上最新值。
+- **停留期间**:每 5 分钟后台刷新一次;标签页从隐藏切回可见时也校验一次(同样受 30 秒节流约束)。后台失败静默保留现有数据,不弹错误、不闪加载态。
+- **手动刷新**:图鉴页「刷新获得状态」按钮同时强制刷新徽章与进展(带 `cache: no-store`),按钮的加载/失败态覆盖两项数据;页面上的「个人数据更新于」显示最近一次成功获取时间。
+
+两套数据只在图鉴页挂载时拉取,离开页面后不再有后台请求;重新进入即按上述策略复用缓存并校验。
 
 会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)或 about 返回 401 时,Worker 用 refresh_token 走 `/api/oauth/token` 换取新令牌,并把轮换后的 refresh_token 写回新 cookie。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。旧会话(无令牌字段)仍可登录,此时间接匿名读取,私有介绍可能取不到,重新登录一次即可升级。
 

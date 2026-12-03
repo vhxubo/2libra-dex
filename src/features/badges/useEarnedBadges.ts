@@ -1,31 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { createUserCache } from './userDataCache'
 
-/** 命中缓存的时长；徽章获得情况变化低频，路由切换间复用一次结果即可。 */
-const CACHE_TTL_MS = 5 * 60 * 1000
+/** 缓存数据最多展示 24 小时，超时后不展示旧值。 */
+const MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000
+/** 进入页面/切回标签页时的后台校验节流：30 秒内不重复回源。 */
+const REVALIDATE_MIN_INTERVAL_MS = 30 * 1000
+/** 页面停留期间的定时刷新间隔。 */
+const AUTO_REFRESH_MS = 5 * 60 * 1000
 
-interface CacheEntry {
-  ids: string[]
-  fetchedAt: number
-}
-
-const cache = new Map<string, CacheEntry>()
-const inflight = new Map<string, Promise<string[]>>()
+const cache = createUserCache<string[]>({
+  storagePrefix: '2libra:user-badges',
+  maxAgeMs: MAX_CACHE_AGE_MS,
+  validate: (value) =>
+    Array.isArray(value) && value.every((id) => typeof id === 'string') ? value : null,
+})
 
 /** 测试专用：清空模块级缓存与在途请求。 */
 export function resetEarnedBadgesCache(): void {
   cache.clear()
-  inflight.clear()
 }
 
-async function loadUserBadges(username: string, force = false): Promise<string[]> {
-  const cached = cache.get(username)
-  if (!force && cached !== undefined && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.ids
-  }
-  const pending = inflight.get(username)
-  if (pending !== undefined) return pending
-  const request = (async () => {
+async function loadUserBadges(username: string, mode: 'force' | 'background') {
+  return cache.load(username, mode, REVALIDATE_MIN_INTERVAL_MS, async (force) => {
     const response = await fetch('/api/auth/user-badges', force ? { cache: 'no-store' } : undefined)
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const data = (await response.json().catch(() => null)) as
@@ -39,20 +36,14 @@ async function loadUserBadges(username: string, force = false): Promise<string[]
     ) {
       throw new Error('徽章数据格式异常或用户不匹配')
     }
-    cache.set(username, { ids: data.badges, fetchedAt: Date.now() })
     return data.badges
-  })()
-  inflight.set(username, request)
-  try {
-    return await request
-  } finally {
-    inflight.delete(username)
-  }
+  })
 }
 
 interface LoadOutcome {
   status: 'loaded' | 'failed'
   ids?: string[]
+  fetchedAt?: number
 }
 
 export interface EarnedBadgesState {
@@ -64,13 +55,16 @@ export interface EarnedBadgesState {
   loading: boolean
   /** 初次获取或最近一次手动刷新是否失败。 */
   error: boolean
-  /** 绕过前端缓存，重新获取徽章状态。 */
+  /** 最近一次成功获取的时间戳；未拉取到时为 null。 */
+  lastUpdated: number | null
+  /** 绕过缓存，重新获取徽章状态。 */
   refresh: () => Promise<void>
 }
 
 /**
  * 登录后拉取当前用户在 2libra 已获得的徽章。
- * 结果缓存 5 分钟并合并并发请求，路由切换回来不重复请求。
+ * 结果存入内存 + localStorage，进入页面先展示缓存再后台校验；
+ * 页面停留期间定时刷新、标签页切回可见时校验，手动刷新始终绕过缓存。
  */
 export function useEarnedBadges(): EarnedBadgesState {
   const { status, user } = useAuth()
@@ -82,19 +76,60 @@ export function useEarnedBadges(): EarnedBadgesState {
   useEffect(() => {
     if (status !== 'authenticated' || username === null) return
     let cancelled = false
-    loadUserBadges(username)
-      .then((ids) => {
+    const cached = cache.read(username)
+    if (cached !== null) {
+      queueMicrotask(() => {
         if (!cancelled) {
-          setOutcome({ username, outcome: { status: 'loaded', ids } })
-          setRefreshErrorUsername(null)
+          setOutcome({
+            username,
+            outcome: { status: 'loaded', ids: cached.data, fetchedAt: cached.fetchedAt },
+          })
         }
       })
+    }
+    void loadUserBadges(username, 'background')
+      .then((record) => {
+        if (cancelled) return
+        setOutcome({
+          username,
+          outcome: { status: 'loaded', ids: record.data, fetchedAt: record.fetchedAt },
+        })
+        setRefreshErrorUsername(null)
+      })
       .catch(() => {
+        if (cancelled || cached !== null) return
         // 拉取失败按“无数据”降级，等下次挂载重试
-        if (!cancelled) setOutcome({ username, outcome: { status: 'failed' } })
+        setOutcome({ username, outcome: { status: 'failed' } })
       })
     return () => {
       cancelled = true
+    }
+  }, [status, username])
+
+  useEffect(() => {
+    if (status !== 'authenticated' || username === null) return
+    let cancelled = false
+    const revalidate = () => {
+      if (document.visibilityState !== 'visible') return
+      void loadUserBadges(username, 'background')
+        .then((record) => {
+          if (!cancelled) {
+            setOutcome({
+              username,
+              outcome: { status: 'loaded', ids: record.data, fetchedAt: record.fetchedAt },
+            })
+          }
+        })
+        .catch(() => {
+          // 后台刷新失败保留现有数据
+        })
+    }
+    const timer = window.setInterval(revalidate, AUTO_REFRESH_MS)
+    document.addEventListener('visibilitychange', revalidate)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', revalidate)
     }
   }, [status, username])
 
@@ -103,8 +138,11 @@ export function useEarnedBadges(): EarnedBadgesState {
     setRefreshingUsername(username)
     setRefreshErrorUsername(null)
     try {
-      const ids = await loadUserBadges(username, true)
-      setOutcome({ username, outcome: { status: 'loaded', ids } })
+      const record = await loadUserBadges(username, 'force')
+      setOutcome({
+        username,
+        outcome: { status: 'loaded', ids: record.data, fetchedAt: record.fetchedAt },
+      })
     } catch {
       // 保留最近一次成功结果；若还没有成功结果，则留下可重试的失败态
       setRefreshErrorUsername(username)
@@ -134,5 +172,15 @@ export function useEarnedBadges(): EarnedBadgesState {
     refreshingUsername !== username &&
     (refreshErrorUsername === username ||
       (outcome?.username === username && outcome.outcome.status === 'failed'))
-  return { earnedIds, enabled, loading, error, refresh }
+  return {
+    earnedIds,
+    enabled,
+    loading,
+    error,
+    lastUpdated:
+      outcome?.username === username && outcome.outcome.status === 'loaded'
+        ? (outcome.outcome.fetchedAt ?? null)
+        : null,
+    refresh,
+  }
 }

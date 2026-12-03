@@ -32,54 +32,31 @@ function HeaderAuth() {
   )
 }
 
+const NAV_ITEMS = [
+  { to: '/badges', label: '徽章图鉴' },
+  { to: '/pandoras', label: '潘多拉事件' },
+  { to: '/gif-maker', label: 'GIF 工具' },
+] as const
+
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur">
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4">
+      {/*
+        小屏改为两行：品牌 + 操作区第一行，导航独占第二行并铺满宽度。
+        这样导航不会把页面撑出横向滚动条（320px 下也能完整显示）。
+      */}
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center px-4 sm:h-14 sm:flex-nowrap sm:gap-4">
         <NavLink
           to="/badges"
-          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex h-14 shrink-0 items-center gap-2 whitespace-nowrap text-sm font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-auto"
         >
           <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Scale className="size-4" aria-hidden />
           </span>
           2Libra 图鉴
         </NavLink>
-        <nav aria-label="站点导航" className="flex min-w-0 items-center gap-1 text-sm">
-          <NavLink
-            to="/badges"
-            className={({ isActive }) =>
-              cn(
-                'whitespace-nowrap rounded-md px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                isActive
-                  ? 'bg-accent font-medium text-accent-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )
-            }
-          >
-            徽章图鉴
-          </NavLink>
-          <NavLink
-            to="/pandoras"
-            className={({ isActive }) =>
-              cn(
-                'whitespace-nowrap rounded-md px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                isActive
-                  ? 'bg-accent font-medium text-accent-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )
-            }
-          >
-            潘多拉事件
-          </NavLink>
-          <NavLink
-            to="/gif-maker"
-            className={({ isActive }) => cn(
-              'whitespace-nowrap rounded-md px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-              isActive ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >GIF 工具</NavLink>
-          <HeaderAuth />
+
+        <div className="order-2 ms-auto flex items-center gap-1 sm:order-3 sm:ms-0">
           <a
             href="https://github.com/vhxubo/2libra-dex"
             target="_blank"
@@ -93,6 +70,29 @@ export function SiteHeader() {
             </svg>
           </a>
           <ThemeToggle />
+          <HeaderAuth />
+        </div>
+
+        <nav
+          aria-label="站点导航"
+          className="-mx-4 order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-border/60 px-3 py-1 text-sm sm:order-2 sm:mx-0 sm:w-auto sm:flex-1 sm:justify-end sm:overflow-visible sm:border-0 sm:p-0"
+        >
+          {NAV_ITEMS.map(({ to, label }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  'whitespace-nowrap rounded-md px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                  isActive
+                    ? 'bg-accent font-medium text-accent-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )
+              }
+            >
+              {label}
+            </NavLink>
+          ))}
         </nav>
       </div>
     </header>

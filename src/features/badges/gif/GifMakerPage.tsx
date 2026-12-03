@@ -72,8 +72,8 @@ export default function GifMakerPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
-      <div className="mb-5 flex items-center gap-3">
-        <Button asChild variant="outline" size="sm">
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <Button asChild variant="outline" size="sm" className="w-fit">
           <Link to="/badges"><ArrowLeft aria-hidden />返回图鉴</Link>
         </Button>
         <div>

@@ -88,25 +88,28 @@ export function Pagination({
         >
           <ChevronLeft aria-hidden />
         </Button>
-        {getPageItems(page, totalPages).map((item, index) =>
-          item === '…' ? (
-            <span key={`ellipsis-${index}`} aria-hidden className="px-1 text-sm text-muted-foreground">
-              …
-            </span>
-          ) : (
-            <Button
-              key={item}
-              variant={item === page ? 'default' : 'outline'}
-              size="icon"
-              className="tabular-nums"
-              aria-label={`第 ${item} 页`}
-              aria-current={item === page ? 'page' : undefined}
-              onClick={() => onPageChange(item)}
-            >
-              {item}
-            </Button>
-          ),
-        )}
+        {/* 手机端只保留上一页/下一页，避免页码按钮把内容撑出横向滚动 */}
+        <span className="hidden items-center gap-1 sm:flex">
+          {getPageItems(page, totalPages).map((item, index) =>
+            item === '…' ? (
+              <span key={`ellipsis-${index}`} aria-hidden className="px-1 text-sm text-muted-foreground">
+                …
+              </span>
+            ) : (
+              <Button
+                key={item}
+                variant={item === page ? 'default' : 'outline'}
+                size="icon"
+                className="tabular-nums"
+                aria-label={`第 ${item} 页`}
+                aria-current={item === page ? 'page' : undefined}
+                onClick={() => onPageChange(item)}
+              >
+                {item}
+              </Button>
+            ),
+          )}
+        </span>
         <Button
           variant="outline"
           size="icon"

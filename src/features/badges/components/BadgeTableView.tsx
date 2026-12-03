@@ -71,6 +71,67 @@ function ClampedTextCell({ text }: { text: string }) {
   )
 }
 
+/** 手机端列表项：把宽表压成单列，避免横向滚动。 */
+function MobileRow({
+  badge,
+  earned,
+  progress,
+  onOpen,
+}: {
+  badge: BadgeRecord
+  earned: boolean
+  progress: BadgeProgress | null
+  onOpen: (id: string) => void
+}) {
+  const nameRef = useOverflowTitle<HTMLDivElement>(badge.name)
+  const idRef = useOverflowTitle<HTMLDivElement>(badge.id)
+
+  return (
+    <li>
+      <div
+        role="button"
+        tabIndex={0}
+        data-testid="badge-mobile-row"
+        onClick={() => onOpen(badge.id)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onOpen(badge.id)
+          }
+        }}
+        className="flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/40 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        <div className="flex items-start gap-2.5">
+          <BadgeImage
+            src={badge.icon}
+            alt={badge.name}
+            className="size-9"
+            iconClassName="size-4"
+          />
+          <div className="min-w-0 flex-1">
+            <div ref={nameRef} className="truncate text-sm font-semibold">
+              {badge.name}
+            </div>
+            <div ref={idRef} className="truncate font-mono text-xs text-muted-foreground">
+              {badge.id}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <LevelChip level={badge.level} />
+            {earned && <EarnedChip />}
+          </div>
+        </div>
+        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          {badge.condition}
+        </p>
+        {progress !== null && progress.status === 'measured' && (
+          <BadgeProgressView progress={progress} />
+        )}
+      </div>
+    </li>
+  )
+}
+
 export function BadgeTableView({
   items,
   sort,
@@ -184,60 +245,74 @@ export function BadgeTableView({
   })
 
   return (
-    <div className="rounded-xl border border-border bg-card">
-      <Table className="min-w-[960px]">
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                const canSort = header.column.getCanSort()
-                const sorted = header.column.getIsSorted()
-                return (
-                  <TableHead
-                    key={header.id}
-                    aria-sort={
-                      sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
-                    }
-                  >
-                    {canSort ? (
-                      <button
-                        type="button"
-                        onClick={header.column.getToggleSortingHandler()}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          sorted ? 'font-semibold text-foreground' : 'hover:text-foreground',
-                        )}
-                      >
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                        {sorted === 'asc' ? (
-                          <ArrowUp className="size-3.5" aria-hidden />
-                        ) : sorted === 'desc' ? (
-                          <ArrowDown className="size-3.5" aria-hidden />
-                        ) : (
-                          <ArrowUpDown className="size-3.5 opacity-60" aria-hidden />
-                        )}
-                      </button>
-                    ) : (
-                      flexRender(header.column.columnDef.header, header.getContext())
-                    )}
-                  </TableHead>
-                )
-              })}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id} data-testid="badge-row">
-              {row.getVisibleCells().map((cell) => (
-                <TableCell key={cell.id}>
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <>
+      <ul data-testid="badge-mobile-list" className="flex flex-col gap-2 sm:hidden">
+        {items.map((badge) => (
+          <MobileRow
+            key={badge.id}
+            badge={badge}
+            earned={earnedIds?.has(badge.id) ?? false}
+            progress={progress?.get(badge.id) ?? null}
+            onOpen={onOpen}
+          />
+        ))}
+      </ul>
+
+      <div className="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
+        <Table className="min-w-[960px]">
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  const canSort = header.column.getCanSort()
+                  const sorted = header.column.getIsSorted()
+                  return (
+                    <TableHead
+                      key={header.id}
+                      aria-sort={
+                        sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
+                      }
+                    >
+                      {canSort ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            sorted ? 'font-semibold text-foreground' : 'hover:text-foreground',
+                          )}
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sorted === 'asc' ? (
+                            <ArrowUp className="size-3.5" aria-hidden />
+                          ) : sorted === 'desc' ? (
+                            <ArrowDown className="size-3.5" aria-hidden />
+                          ) : (
+                            <ArrowUpDown className="size-3.5 opacity-60" aria-hidden />
+                          )}
+                        </button>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
+                    </TableHead>
+                  )
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.map((row) => (
+              <TableRow key={row.id} data-testid="badge-row">
+                {row.getVisibleCells().map((cell) => (
+                  <TableCell key={cell.id}>
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </>
   )
 }

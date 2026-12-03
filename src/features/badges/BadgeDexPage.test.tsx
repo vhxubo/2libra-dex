@@ -148,7 +148,7 @@ describe('BadgeDexPage', () => {
     expect(dialogImg.getAttribute('src')).toMatch(/\/badge\/[^/]+\.svg$/)
     expect(dialogImg.className).toContain('size-24')
 
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭弹窗' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     // 切回小图标后重新打开详情，弹窗同步展示小图标
@@ -189,7 +189,7 @@ describe('BadgeDexPage', () => {
     expect(within(dialog).getByText('属性说明')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '复制详情链接' })).toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('button', { name: '关闭' }))
+    await user.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
@@ -327,6 +327,23 @@ describe('BadgeDexPage', () => {
     await waitFor(() => expect(screen.getByTestId('owned-count').textContent).toContain('2'))
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/user-badges')),
+    ).toHaveLength(2)
+  })
+
+  it('手动刷新同步更新个人进展与更新时间', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=level_10')
+
+    const dialog = () => within(screen.getByRole('dialog'))
+    await waitFor(() => expect(dialog().getByText(/10 \/ ≥10/)).toBeInTheDocument())
+    expect(screen.getByTestId('user-data-updated')).toBeInTheDocument()
+
+    userProgressMetrics = [{ key: 'level', label: '等级', value: 1 }]
+    fireEvent.click(screen.getByRole('button', { name: '刷新获得状态' }))
+
+    await waitFor(() => expect(dialog().getByText(/1 \/ ≥10/)).toBeInTheDocument())
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/user-progress')),
     ).toHaveLength(2)
   })
 

@@ -194,7 +194,7 @@ export function BadgeToolbar({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="min-w-0 flex-1 gap-1.5 sm:flex-none">
+              <Button variant="outline" size="sm" className="min-w-0 grow basis-[calc(60%-0.25rem)] gap-1.5 sm:grow-0 sm:basis-auto">
                 <ArrowUpDown className="text-muted-foreground" aria-hidden />
                 <span className="min-w-0 truncate">{currentSortLabel}</span>
                 <ChevronDown className="opacity-60" aria-hidden />
@@ -219,7 +219,7 @@ export function BadgeToolbar({
             size="sm"
             aria-pressed={selectMode}
             onClick={onToggleSelectMode}
-            className="min-w-0 flex-1 gap-1.5 sm:flex-none"
+            className="min-w-0 grow basis-[calc(40%-0.25rem)] gap-1.5 sm:grow-0 sm:basis-auto"
           >
             <Film aria-hidden />
             <span className="min-w-0 truncate">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { createUserCache } from './userDataCache'
 
 export interface ProgressMetric {
   key: string
@@ -14,13 +15,12 @@ export interface ProgressConstants {
   labels: Readonly<Record<string, string>>
 }
 
-/** 个人常量变化低频，与徽章获得状态共用 5 分钟缓存口径。 */
-const CACHE_TTL_MS = 5 * 60 * 1000
-
-interface CacheEntry {
-  metrics: ProgressMetric[]
-  fetchedAt: number
-}
+/** 缓存数据最多展示 24 小时，超时后不展示旧值。 */
+const MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000
+/** 进入页面/切回标签页时的后台校验节流：30 秒内不重复回源。 */
+const REVALIDATE_MIN_INTERVAL_MS = 30 * 1000
+/** 页面停留期间的定时刷新间隔。 */
+const AUTO_REFRESH_MS = 5 * 60 * 1000
 
 interface RequestFailure {
   message: string
@@ -31,15 +31,6 @@ class ProgressRequestError extends Error {
   constructor(readonly failure: RequestFailure) {
     super(failure.message)
   }
-}
-
-const cache = new Map<string, CacheEntry>()
-const inflight = new Map<string, Promise<ProgressMetric[]>>()
-
-/** 测试专用：清空模块级缓存与在途请求。 */
-export function resetUserProgressCache(): void {
-  cache.clear()
-  inflight.clear()
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -61,14 +52,29 @@ function isMetric(value: unknown): value is ProgressMetric {
   )
 }
 
-async function loadProgress(username: string, force = false): Promise<ProgressMetric[]> {
-  const cached = cache.get(username)
-  if (!force && cached !== undefined && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.metrics
+function normalizeMetric(metric: ProgressMetric): ProgressMetric {
+  return {
+    key: metric.key,
+    label: metric.label,
+    value: toFiniteNumber(metric.value) as number,
   }
-  const pending = inflight.get(username)
-  if (pending !== undefined) return pending
-  const request = (async () => {
+}
+
+const cache = createUserCache<ProgressMetric[]>({
+  storagePrefix: '2libra:user-progress',
+  maxAgeMs: MAX_CACHE_AGE_MS,
+  // 持久化数据可能被其它标签页写坏，读取时重新校验并归一化
+  validate: (value) =>
+    Array.isArray(value) && value.every(isMetric) ? value.map(normalizeMetric) : null,
+})
+
+/** 测试专用：清空模块级缓存与在途请求。 */
+export function resetUserProgressCache(): void {
+  cache.clear()
+}
+
+async function loadProgress(username: string, mode: 'force' | 'background') {
+  return cache.load(username, mode, REVALIDATE_MIN_INTERVAL_MS, async (force) => {
     const response = await fetch('/api/auth/user-progress', force ? { cache: 'no-store' } : undefined)
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { message?: unknown } | null
@@ -89,20 +95,8 @@ async function loadProgress(username: string, force = false): Promise<ProgressMe
     ) {
       throw new ProgressRequestError({ message: '个人常量数据格式异常或用户不匹配', status: 0 })
     }
-    const metrics = data.metrics.map((metric) => ({
-      key: metric.key,
-      label: metric.label,
-      value: toFiniteNumber(metric.value) as number,
-    }))
-    cache.set(username, { metrics, fetchedAt: Date.now() })
-    return metrics
-  })()
-  inflight.set(username, request)
-  try {
-    return await request
-  } finally {
-    inflight.delete(username)
-  }
+    return data.metrics.map(normalizeMetric)
+  })
 }
 
 function failureOf(error: unknown): RequestFailure {
@@ -113,6 +107,7 @@ function failureOf(error: unknown): RequestFailure {
 interface ProgressOutcome {
   username: string
   metrics: ProgressMetric[] | null
+  fetchedAt?: number
   failure?: RequestFailure
 }
 
@@ -126,6 +121,8 @@ export interface UserProgressState {
   errorMessage: string | null
   /** 401：登录态已过期，需要重新授权。 */
   unauthorized: boolean
+  /** 最近一次成功获取的时间戳；未拉取到时为 null。 */
+  lastUpdated: number | null
   refresh: () => Promise<void>
 }
 
@@ -142,18 +139,51 @@ export function useUserProgress(): UserProgressState {
   useEffect(() => {
     if (status !== 'authenticated' || username === null) return
     let cancelled = false
-    loadProgress(username)
-      .then((metrics) => {
-        if (!cancelled) {
-          setOutcome({ username, metrics })
-          setRefreshFailure(null)
-        }
+    // 先展示缓存（即使已过 TTL），再后台校验，避免每次进入页面都先空白
+    const cached = cache.read(username)
+    if (cached !== null) {
+      queueMicrotask(() => {
+        if (!cancelled) setOutcome({ username, metrics: cached.data, fetchedAt: cached.fetchedAt })
+      })
+    }
+    void loadProgress(username, 'background')
+      .then((record) => {
+        if (cancelled) return
+        setOutcome({ username, metrics: record.data, fetchedAt: record.fetchedAt })
+        setRefreshFailure(null)
       })
       .catch((error: unknown) => {
-        if (!cancelled) setOutcome({ username, metrics: null, failure: failureOf(error) })
+        // 已有缓存时后台失败不打断浏览
+        if (cancelled || cached !== null) return
+        setOutcome({ username, metrics: null, failure: failureOf(error) })
       })
     return () => {
       cancelled = true
+    }
+  }, [status, username])
+
+  // 停留期间定时刷新；标签页切回可见时也校验一次（30 秒内不重复回源）
+  useEffect(() => {
+    if (status !== 'authenticated' || username === null) return
+    let cancelled = false
+    const revalidate = () => {
+      if (document.visibilityState !== 'visible') return
+      void loadProgress(username, 'background')
+        .then((record) => {
+          if (!cancelled) {
+            setOutcome({ username, metrics: record.data, fetchedAt: record.fetchedAt })
+          }
+        })
+        .catch(() => {
+          // 后台刷新失败保留现有数据
+        })
+    }
+    const timer = window.setInterval(revalidate, AUTO_REFRESH_MS)
+    document.addEventListener('visibilitychange', revalidate)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', revalidate)
     }
   }, [status, username])
 
@@ -162,8 +192,8 @@ export function useUserProgress(): UserProgressState {
     setRefreshingUsername(username)
     setRefreshFailure(null)
     try {
-      const metrics = await loadProgress(username, true)
-      setOutcome({ username, metrics })
+      const record = await loadProgress(username, 'force')
+      setOutcome({ username, metrics: record.data, fetchedAt: record.fetchedAt })
     } catch (error) {
       const failure = failureOf(error)
       setRefreshFailure({ username, ...failure })
@@ -205,6 +235,8 @@ export function useUserProgress(): UserProgressState {
     error: enabled && refreshingUsername !== username && activeFailure !== null,
     errorMessage: activeFailure?.message ?? null,
     unauthorized: activeFailure?.status === 401,
+    lastUpdated:
+      outcome?.username === username ? (outcome.fetchedAt ?? null) : null,
     refresh,
   }
 }

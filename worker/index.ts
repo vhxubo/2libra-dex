@@ -80,7 +80,8 @@ async function handleBadgeIconRequest(url: URL): Promise<Response> {
     headers: {
       'Content-Type': 'image/svg+xml',
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'public, max-age=86400',
+      // 图标只增不改：允许浏览器与 SW 缓存长期复用
+      'Cache-Control': 'public, max-age=31536000, immutable',
     },
   })
 }
