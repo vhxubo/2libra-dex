@@ -400,14 +400,15 @@ describe('BadgeDexPage', () => {
     expect(screen.queryByRole('heading', { name: '我的进展' })).not.toBeInTheDocument()
   })
 
-  it('个人常量接口失败时页面仍可正常浏览', async () => {
+  it('个人常量接口返回 401 时页面仍可浏览，并提供重新登录入口', async () => {
     sessionUser = testUser
     userProgressFail = { status: 401, message: '2libra 登录态已过期，请重新登录' }
     renderPage()
 
     await screen.findByTestId('owned-count')
     expect(screen.getAllByTestId('badge-card')).toHaveLength(20)
-    expect(screen.queryByText(/重新登录/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('relogin')).toBeInTheDocument()
+    expect(screen.getByTestId('progress-unauthorized')).toHaveTextContent('2libra 登录态已过期')
   })
 
   it('详情弹窗展示徽章对应的归一化条件与当前进度', async () => {

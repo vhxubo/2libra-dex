@@ -193,6 +193,102 @@ describe('POST /api/auth/exchange', () => {
   })
 })
 
+describe('GET /api/auth/session', () => {
+  function sessionRequest(token: string): Request {
+    return new Request('https://example.com/api/auth/session', {
+      headers: { cookie: `session=${token}` },
+    })
+  }
+
+  it('令牌未过期时不请求上游，也不轮换 cookie', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'read profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+
+    const res = await worker.fetch(sessionRequest(token), authEnv)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ user: testUser })
+    expect(res.headers.get('set-cookie')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('access_token 过期时提前刷新并回写轮换后的 cookie', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          c: 0,
+          d: {
+            access_token: 'at-2',
+            refresh_token: 'rt-2',
+            token_type: 'Bearer',
+            expires_in: 3600,
+            scope: 'read profile',
+          },
+        }),
+      ),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: -1,
+        scope: 'read profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+
+    const res = await worker.fetch(sessionRequest(token), authEnv)
+
+    expect(res.status).toBe(200)
+    const cookie = res.headers.get('set-cookie') ?? ''
+    const data = await verifySessionData(
+      cookie.split(';')[0]?.replace('session=', '') ?? '',
+      authEnv.AUTH_SESSION_KEY,
+    )
+    expect((await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY))?.refresh_token).toBe(
+      'rt-2',
+    )
+  })
+
+  it('刷新令牌失效时清除 cookie，不再让页面停留在「已登录」', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ c: 401, m: '刷新令牌已失效' }, { status: 401 })),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: -1,
+        scope: 'read profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+
+    const res = await worker.fetch(sessionRequest(token), authEnv)
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ message: '刷新令牌已失效' })
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
+  })
+})
+
 describe('GET /api/auth/user-progress', () => {
   it('未登录返回 401', async () => {
     const res = await worker.fetch(makeRequest('/api/auth/user-progress'), authEnv)
@@ -313,6 +409,32 @@ describe('GET /api/auth/user-progress', () => {
     const data = await verifySessionData(sessionToken, authEnv.AUTH_SESSION_KEY)
     const opened = await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY)
     expect(opened?.refresh_token).toBe('rt-2')
+  })
+
+  it('刷新令牌失效时清除会话 cookie，避免前端一直显示已登录却拿到 401', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ c: 401, m: '刷新令牌已失效' }, { status: 401 })),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: -1,
+        scope: 'read profile',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = new Request('https://example.com/api/auth/user-progress', {
+      headers: { cookie: `session=${token}` },
+    })
+
+    const res = await worker.fetch(request, authEnv)
+
+    expect(res.status).toBe(401)
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
   })
 
   it('令牌缺少 read scope 时降级匿名读公开介绍，不把 403 当成上游故障', async () => {

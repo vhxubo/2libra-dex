@@ -182,6 +182,14 @@ describe('refreshTokens', () => {
     await expect(refreshTokens(config, 'rt-1')).rejects.toThrow(OAuthError)
   })
 
+  it('刷新令牌 HTTP 401 抛 OAuthError，不能被当成临时不可用', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ c: 401, m: '授权链已失效' }, { status: 401 })),
+    )
+    await expect(refreshTokens(config, 'rt-1')).rejects.toThrow(OAuthError)
+  })
+
   it('网络异常抛 OAuthUnavailableError', async () => {
     vi.stubGlobal(
       'fetch',

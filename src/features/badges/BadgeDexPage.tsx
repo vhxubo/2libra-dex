@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Database, Film, RefreshCw, SearchX, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/Pagination'
+import { useAuth } from '@/features/auth/AuthContext'
 import { BadgeCard } from './components/BadgeCard'
 import { BadgeDetailDialog } from './components/BadgeDetailDialog'
 import { BadgeTableView } from './components/BadgeTableView'
@@ -133,6 +134,7 @@ function FilterChips({ state, earnedAvailable, onRemove, onClearAll }: FilterChi
 
 export default function BadgeDexPage() {
   const [state, update] = useBadgeUrlState()
+  const { login } = useAuth()
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
   // 制作动图的多选状态只存在于页面内，不进 URL；顺序即点击顺序
   const [selectMode, setSelectMode] = useState(false)
@@ -151,6 +153,8 @@ export default function BadgeDexPage() {
     constants: progressConstants,
     loading: progressLoading,
     error: progressError,
+    errorMessage: progressErrorMessage,
+    unauthorized: progressUnauthorized,
     lastUpdated: progressLastUpdated,
     refresh: refreshProgress,
   } = useUserProgress()
@@ -355,6 +359,22 @@ export default function BadgeDexPage() {
               <p data-testid="earned-error" role="status" className="text-sm text-destructive">
                 刷新失败，保留上次结果
               </p>
+            )}
+            {progressUnauthorized && (
+              <>
+                <p data-testid="progress-unauthorized" role="status" className="text-sm text-destructive">
+                  {progressErrorMessage ?? '登录已过期'}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="relogin"
+                  className="h-8"
+                  onClick={() => void login().catch(() => {})}
+                >
+                  重新登录
+                </Button>
+              </>
             )}
             {lastUpdated !== null && (
               <p data-testid="user-data-updated" className="whitespace-nowrap text-xs text-muted-foreground">

@@ -151,9 +151,9 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | --- | --- | --- |
 | `/api/auth/config` | GET | 返回 `client_id` 与 `redirect_uri`;未配置 secret 时 503,前端登录按钮自动降级为「登录暂未开放」 |
 | `/api/auth/exchange` | POST | 授权码 + PKCE verifier 换会话(code 单次、10 分钟有效、verifier 43～128 字符) |
-| `/api/auth/session` | GET | 依据 cookie 返回当前用户,无效会话 401 |
+| `/api/auth/session` | GET | 依据 cookie 返回当前用户；access_token 过期时提前刷新并轮换 cookie，授权链失效时清 cookie 并返回 401 |
 | `/api/auth/user-badges` | GET | 登录用户的已获得徽章 code 列表,代理 `GET /api/v1/users/:userName/badges`,无会话 401 |
-| `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),无会话 401 |
+| `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
 ### 已获得徽章(登录后)
@@ -179,9 +179,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 两套数据只在图鉴页挂载时拉取,离开页面后不再有后台请求;重新进入即按上述策略复用缓存并校验。
 
-会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)或 about 返回 401 时,Worker 用 refresh_token 走 `/api/oauth/token` 换取新令牌,并把轮换后的 refresh_token 写回新 cookie。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。旧会话(无令牌字段)仍可登录,此时间接匿名读取,私有介绍可能取不到,重新登录一次即可升级。
-
-本地联调:`.dev.vars` 写入三个键(`OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `AUTH_SESSION_KEY`,gitignore 已忽略),`pnpm build && pnpm dev:worker` 后用 `wrangler dev` 的地址访问;`pnpm dev` 的 Vite 已把 `/api/auth` 代理到 `127.0.0.1:8787`。注意 redirect_uri 须与 2libra 注册值完全一致,完整授权回跳需在注册的域名下进行(本地仅适合调试 API 与界面)。
+会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)会在 `/api/auth/session` 或进展接口刷新并轮换 cookie(同一 isolate 内并发合并,上游 60 秒幂等兜底)。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。刷新令牌失效、旧会话无令牌快照或令牌密文解不开时,接口清除会话 cookie 并返回 401,图鉴页展示「重新登录」入口,不再出现「页面显示已登录但刷新拿到 401」的状态。本地联调:`.dev.vars` 写入三个键(`OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `AUTH_SESSION_KEY`,gitignore 已忽略),`pnpm build && pnpm dev:worker` 后用 `wrangler dev` 的地址访问;`pnpm dev` 的 Vite 已把 `/api/auth` 代理到 `127.0.0.1:8787`。注意 redirect_uri 须与 2libra 注册值完全一致,完整授权回跳需在注册的域名下进行(本地仅适合调试 API 与界面)。
 
 ## 部署(Cloudflare Workers)
 
