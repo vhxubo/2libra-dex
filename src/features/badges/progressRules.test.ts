@@ -100,6 +100,16 @@ describe('徽章进展归一化规则', () => {
     expect(evaluateBadgeProgress('warm_hearted', { heart_reaction_in: 9999 }).matched).toBe(false)
   })
 
+  it('「收藏家」按收藏他人帖子数判定，不用被收藏数代替', () => {
+    const progress = evaluateBadgeProgress('collector', {
+      collected_count: 9999,
+      was_collected_count: 9999,
+    })
+    expect(progress.status).toBe('unmeasurable')
+    expect(progress.matched).toBe(false)
+    expect(progress.clauses).toEqual([])
+  })
+
   it('近似匹配的条件透出提示文案', () => {
     const progress = evaluateBadgeProgress('justice', { review_count: 51 })
     expect(progress.caveat).toContain('检定')

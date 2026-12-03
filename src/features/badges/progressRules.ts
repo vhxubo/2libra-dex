@@ -110,8 +110,8 @@ export const BADGE_PROGRESS_RULES: Readonly<Record<string, BadgeProgressRule>> =
   },
   listen_to_me: { kind: 'all', clauses: [{ key: 'comment_count', target: 200, comparator: 'gt' }] },
   collector: {
-    kind: 'all',
-    clauses: [{ key: 'collected_count', target: 100, comparator: 'gt' }],
+    kind: 'unmeasurable',
+    reason: '条件统计收藏他人帖子的数量；个人常量只有「被收藏帖子数」与「帖子被收藏次数」，无法判断',
   },
   warm_hearted: {
     kind: 'all',
