@@ -18,6 +18,8 @@ interface RawItemOptions {
   comment?: string | null
   emoji?: string | null
   from?: { id?: string; username?: string } | null
+  /** 文档里的「打赏人」字段，收到的打赏里等同于给我打赏的人。 */
+  rewardUser?: { id?: string; username?: string } | null
   createdAt?: string
 }
 
@@ -31,6 +33,7 @@ function item(options: RawItemOptions) {
     relate_comment: options.comment ?? null,
     emoji: options.emoji ?? null,
     created_at: options.createdAt ?? '2026-11-11T02:14:33.000Z',
+    reward_user: options.rewardUser ?? null,
     from_user: options.from ?? null,
   }
 }
@@ -155,6 +158,58 @@ describe('fetchActivityStatsChunk', () => {
       '/post/dev/abc?commentId=c1',
     ])
     expect(stats.firstAt).toBe('2026-11-11T02:14:33.000Z')
+  })
+
+  it('收到的打赏：只统计收入，并按打赏人累计', async () => {
+    const items = [
+      item({
+        amount: 200,
+        reason: 'receive_reward',
+        title: '我的帖子',
+        path: '/post/dev/abc',
+        from: { id: 'u2', username: 'alice' },
+      }),
+      item({
+        amount: 50,
+        reason: 'receive_reward',
+        title: '我的评论',
+        path: '/post/dev/abc?commentId=c1',
+        from: { id: 'u2', username: 'alice' },
+      }),
+      // 站内展示用的是 from_user，文档里的 reward_user 作为兜底
+      item({
+        amount: 100,
+        reason: 'receive_reward',
+        title: '我的帖子',
+        path: '/post/dev/abc',
+        rewardUser: { id: 'u3', username: 'bob' },
+      }),
+      // 支出方向的不算收入
+      item({ amount: -80, reason: 'receive_reward', path: '/post/dev/abc' }),
+    ]
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      expect(reasonFromUrl(input)).toBe('receive_reward')
+      return pageResponse(items, { total: 4, totalPages: 1 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stats = await fetchActivityStatsChunk('at-1', {
+      type: 'reward_in',
+      self: { id: 'u1', username: 'jimmy' },
+    })
+
+    expect(stats).toMatchObject({
+      type: 'reward_in',
+      totalCount: 4,
+      scannedCount: 3,
+      scannedCoins: 350,
+    })
+    // 打赏没有表情维度
+    expect(stats.byEmoji).toEqual([])
+    expect(stats.topRecipients.map((person) => person.username)).toEqual(['alice', 'bob'])
+    expect(stats.topRecipients[0]).toMatchObject({ count: 2, coins: 250 })
+    expect(stats.topTargets[0]).toMatchObject({ path: '/post/dev/abc', count: 2, coins: 300 })
+    expect(stats.byKind).toEqual([{ kind: 'post', count: 2, coins: 300 }, { kind: 'comment', count: 1, coins: 50 }])
   })
 
   it('发出的表情：只统计 ❤️，byEmoji 仍保留全部类型供识别失败时提示', async () => {

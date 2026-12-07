@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import { RewardBreakdown } from './RewardBreakdown'
-import { resetActivityStatsCache } from '../useActivityStats'
+import { resetActivityStatsCache } from '@/features/economy/useActivityStats'
 
 const testUser = {
   id: 'u1',

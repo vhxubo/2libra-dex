@@ -349,6 +349,7 @@ function parseRewardPage(raw: string | null): number | null {
 /** URL 用连字符，代码里用下划线，避免前端拼错时静默落到默认值。 */
 function parseActivityType(raw: string | null): ActivityType | null {
   if (raw === null || raw === 'reward') return 'reward'
+  if (raw === 'reward-in') return 'reward_in'
   if (raw === 'reaction-out') return 'reaction_out'
   if (raw === 'reaction-in') return 'reaction_in'
   return null

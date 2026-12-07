@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { RefreshCw, ShieldQuestion } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
-import type { ActivityStats, ActivityStatsState } from '../useActivityStats'
+import type { ActivityStats, ActivityStatsState } from '@/features/economy/useActivityStats'
 import { Bar } from './BreakdownParts'
-import { formatCoins } from './breakdownFormat'
+import { formatCoins } from '@/features/economy/format'
 
 export interface BreakdownSectionProps {
   heading: string

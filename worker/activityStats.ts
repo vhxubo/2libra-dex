@@ -1,5 +1,6 @@
 /**
- * 互动流水聚合：打赏（send_reward）、发出表情（send_reaction）、收到表情（get_reaction）。
+ * 互动流水聚合：打赏支出（send_reward）、收到打赏（receive_reward）、
+ * 发出表情（send_reaction）、收到表情（get_reaction）。
  *
  * 开放 API 没有「打赏列表 / 表情列表 / 聚合」端点，只能按 50 条一页翻
  * `GET /v1/me/coins/transactions`。为避开 Worker 子请求上限，一次调用只扫描一段连续页码
@@ -20,7 +21,7 @@ const FETCH_BATCH_SIZE = 5
 /** 每段每个榜单返回的条数；前端展示前 5，跨段合并后仍有足够余量。 */
 export const CHUNK_LIST_LIMIT = 300
 
-export type ActivityType = 'reward' | 'reaction_out' | 'reaction_in'
+export type ActivityType = 'reward' | 'reward_in' | 'reaction_out' | 'reaction_in'
 export type ReactionKind = 'heart' | 'link' | 'other'
 export type RewardTargetKind = 'post' | 'comment' | 'rss_article' | 'other'
 
@@ -101,6 +102,7 @@ export class ActivityStatsUnavailableError extends Error {
 /** 流水 reason 与活动类型的对应关系。 */
 const REASON_BY_TYPE: Readonly<Record<ActivityType, string>> = {
   reward: 'send_reward',
+  reward_in: 'receive_reward',
   reaction_out: 'send_reaction',
   reaction_in: 'get_reaction',
 }
@@ -127,6 +129,9 @@ interface RawTransaction {
   relate_comment?: unknown
   emoji?: unknown
   created_at?: unknown
+  /** 打赏人：收到的打赏里就是给我打赏的人。 */
+  reward_user?: unknown
+  /** 触发方：收到表情、收到打赏时是对方。 */
   from_user?: unknown
 }
 
@@ -317,13 +322,15 @@ export function accumulateActivity(
   if (reason !== null && reason !== REASON_BY_TYPE[type]) return
   const amount = asFiniteNumber(item.amount)
   if (amount === null) return
+  // 打赏支出记负数、收入记正数；方向不对的记录（退款、冲正等）不计入统计
   if (type === 'reward' && amount >= 0) return
+  if (type === 'reward_in' && amount <= 0) return
   const coins = Math.abs(amount)
   accumulator.scannedAll += 1
 
   // 表情构成不受筛选影响：面板只统计目标表情（❤️ / 👍），这份明细用于
   // 「扫到了表态流水但识别不出目标表情」时给出提示。
-  if (type !== 'reward') {
+  if (type === 'reaction_out' || type === 'reaction_in') {
     const emoji = asString(item.emoji)
     const kind = classifyReactionEmoji(emoji)
     const key = kind === 'other' ? (emoji === null ? '__unknown__' : normalizeEmoji(emoji)) : kind
@@ -349,11 +356,12 @@ export function accumulateActivity(
   kindEntry.coins += coins
   accumulator.kinds.set(kind, kindEntry)
 
-  // 只有「收到」类流水带对手方：`get_reaction` 的 from_user 是给表情的人。
-  // 打赏与发出表情只记落点（帖子或评论），流水里没有被打赏 / 被表态的人，
+  // 只有「收到」类流水带对手方：收到表情时 from_user 是给表情的人，
+  // 收到打赏时则是给我打赏的人（站内展示用 from_user，文档里叫 reward_user，两个都认）。
+  // 打赏支出与发出表情只记落点（帖子或评论），流水里没有被打赏 / 被表态的人，
   // 硬凑只会得到一条「未标注对象」，所以拿不到人就不建条目，由前端整块隐藏。
-  if (type === 'reaction_in') {
-    const person = readUser(item.from_user)
+  if (type === 'reaction_in' || type === 'reward_in') {
+    const person = readUser(item.from_user) ?? readUser(item.reward_user)
     const personKey = person === null ? null : (person.id ?? person.username)
     if (person !== null && personKey !== null && !sameUser(person, self)) {
       const personEntry = accumulator.people.get(personKey)
@@ -387,15 +395,14 @@ export function accumulateActivity(
   trackTime(accumulator, asString(item.created_at))
 }
 
-/** 打赏按金额排；表情互动每笔价格相近，按次数排更贴近「谁给的多」。 */
+/** 打赏（含收到的打赏）按金额排；表情互动每笔价格相近，按次数排更贴近「谁给的多」。 */
 function rankEntries<T extends { coins: number; count: number }>(
   items: T[],
   type: ActivityType,
 ): T[] {
+  const byCoins = type === 'reward' || type === 'reward_in'
   return items.sort((a, b) =>
-    type === 'reward'
-      ? b.coins - a.coins || b.count - a.count
-      : b.count - a.count || b.coins - a.coins,
+    byCoins ? b.coins - a.coins || b.count - a.count : b.count - a.count || b.coins - a.coins,
   )
 }
 

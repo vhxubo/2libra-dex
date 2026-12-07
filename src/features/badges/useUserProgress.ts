@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
-import { createUserCache } from './userDataCache'
+import { createUserCache } from '@/lib/userDataCache'
 
 export interface ProgressMetric {
   key: string

@@ -1,4 +1,4 @@
-import { useActivityStats, type ActivityStats } from '../useActivityStats'
+import { useActivityStats, type ActivityStats } from '@/features/economy/useActivityStats'
 import { BreakdownSection } from './BreakdownSection'
 import { KindBreakdown, TopTargets } from './BreakdownParts'
 import {
@@ -7,7 +7,7 @@ import {
   formatCoins,
   formatPercent,
   formatRange,
-} from './breakdownFormat'
+} from '@/features/economy/format'
 
 function Summary({ stats, tipOutCoins }: { stats: ActivityStats; tipOutCoins: number | null }) {
   const coins = tipOutCoins ?? stats.scannedCoins

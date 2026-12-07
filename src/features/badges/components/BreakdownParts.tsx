@@ -4,7 +4,7 @@ import type {
   ActivityPerson,
   ActivityTarget,
   ActivityTargetKind,
-} from '../useActivityStats'
+} from '@/features/economy/useActivityStats'
 import {
   KIND_LABELS,
   VISIBLE_RANK,
@@ -14,7 +14,7 @@ import {
   profileUrl,
   secondaryMetric,
   type RankMode,
-} from './breakdownFormat'
+} from '@/features/economy/format'
 
 export function Bar({ ratio, className }: { ratio: number; className?: string }) {
   const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)))

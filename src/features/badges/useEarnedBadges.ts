@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
-import { createUserCache } from './userDataCache'
+import { createUserCache } from '@/lib/userDataCache'
 
 /** 缓存数据最多展示 24 小时，超时后不展示旧值。 */
 const MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000

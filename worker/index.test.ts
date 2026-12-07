@@ -791,4 +791,50 @@ describe('GET /api/auth/reward-stats', () => {
       topRecipients: [],
     })
   })
+
+  it('type=reward-in 对应 receive_reward，并带回打赏人', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      expect(String(input)).toBe(
+        'https://2libra.com/api/v1/me/coins/transactions?reason=receive_reward&page=1',
+      )
+      return Response.json({
+        c: 0,
+        d: {
+          items: [
+            {
+              id: 'tx-1',
+              amount: 30,
+              reason: 'receive_reward',
+              relate_title: '帖子 A',
+              relate_path: '/post/dev/abc',
+              relate_comment: null,
+              emoji: null,
+              created_at: '2026-11-11T02:14:33.000Z',
+              reward_user: null,
+              from_user: { id: 'u2', username: 'alice', avatar_url: null },
+            },
+          ],
+          total: 1,
+          page: 1,
+          limit: 50,
+          total_pages: 1,
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const res = await worker.fetch(
+      await sessionRequest('/api/auth/activity-stats?type=reward-in', token),
+      authEnv,
+    )
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      type: 'reward_in',
+      totalCount: 1,
+      scannedCoins: 30,
+      topRecipients: [{ username: 'alice', coins: 30, count: 1 }],
+    })
+  })
 })

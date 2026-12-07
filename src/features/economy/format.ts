@@ -1,4 +1,4 @@
-import type { ActivityTargetKind } from '../useActivityStats'
+import type { ActivityTargetKind } from './useActivityStats'
 
 export const numberFormat = new Intl.NumberFormat('zh-CN')
 

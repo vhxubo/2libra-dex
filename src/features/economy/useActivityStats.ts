@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
-import { createUserCache } from './userDataCache'
+import { createUserCache } from '@/lib/userDataCache'
 
-/** 与 Worker 的 ActivityType 对齐：打赏支出、发出表情、收到表情。 */
-export type ActivityType = 'reward' | 'reaction_out' | 'reaction_in'
+/** 与 Worker 的 ActivityType 对齐：打赏支出、收到打赏、发出表情、收到表情。 */
+export type ActivityType = 'reward' | 'reward_in' | 'reaction_out' | 'reaction_in'
 export type ReactionKind = 'heart' | 'link' | 'other'
 export type ActivityTargetKind = 'post' | 'comment' | 'rss_article' | 'other'
 
@@ -221,6 +221,7 @@ export function resetActivityStatsCache(): void {
 
 const TYPE_PARAM: Readonly<Record<ActivityType, string>> = {
   reward: 'reward',
+  reward_in: 'reward-in',
   reaction_out: 'reaction-out',
   reaction_in: 'reaction-in',
 }
@@ -291,11 +292,12 @@ function later(a: string | null, b: string | null): string | null {
   return Date.parse(a) >= Date.parse(b) ? a : b
 }
 
-/** 打赏按金额排；表情互动每笔价格相近，按次数排更贴近「谁给的多」。 */
+/** 打赏（含收到的打赏）按金额排；表情互动每笔价格相近，按次数排更贴近「谁给的多」。 */
 function compareEntries(
   type: ActivityType,
 ): (a: { count: number; coins: number }, b: { count: number; coins: number }) => number {
-  return type === 'reward'
+  const byCoins = type === 'reward' || type === 'reward_in'
+  return byCoins
     ? (a, b) => b.coins - a.coins || b.count - a.count
     : (a, b) => b.count - a.count || b.coins - a.coins
 }

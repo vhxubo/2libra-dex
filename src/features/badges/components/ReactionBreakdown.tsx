@@ -1,8 +1,8 @@
-import { useActivityStats, type ActivityStats } from '../useActivityStats'
+import { useActivityStats, type ActivityStats } from '@/features/economy/useActivityStats'
 import { REACTION_CONFIG, type ReactionBadgeId, type ReactionConfig } from '../reactionConfig'
 import { BreakdownSection } from './BreakdownSection'
 import { KindBreakdown, TopPeople, TopTargets } from './BreakdownParts'
-import { formatAverage, formatCoins, formatPercent, formatRange } from './breakdownFormat'
+import { formatAverage, formatCoins, formatPercent, formatRange } from '@/features/economy/format'
 
 function ReactionSummary({
   stats,

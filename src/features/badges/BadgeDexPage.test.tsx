@@ -6,7 +6,7 @@ import { AuthProvider } from '@/features/auth/AuthContext'
 import type { OAuthUser } from '@/features/auth/types'
 import BadgeDexPage from './BadgeDexPage'
 import { resetEarnedBadgesCache } from './useEarnedBadges'
-import { resetActivityStatsCache } from './useActivityStats'
+import { resetActivityStatsCache } from '@/features/economy/useActivityStats'
 import { resetUserProgressCache } from './useUserProgress'
 
 const testUser: OAuthUser = {

@@ -1,4 +1,4 @@
-import type { ActivityType, ReactionKind } from './useActivityStats'
+import type { ActivityType, ReactionKind } from '@/features/economy/useActivityStats'
 
 export type ReactionBadgeId = 'warm_hearted' | 'good_point'
 
