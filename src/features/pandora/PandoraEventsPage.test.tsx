@@ -23,7 +23,17 @@ function getEventRows() {
 
 const GROUP_COUNT = new Set(PANDORA_EVENTS.map((event) => event.eventName)).size
 const COIN_RAIN_COUNT = PANDORA_EVENTS.filter((event) => event.eventName === '金币雨').length
-const NEWEST_COIN_RAIN = PANDORA_EVENTS.find((event) => event.eventName === '金币雨')
+const COIN_RAIN_RARITY_ORDER: Record<string, number> = {
+  bronze: 0,
+  silver: 1,
+  gold: 2,
+  purple: 3,
+}
+const TOP_COIN_RAIN = PANDORA_EVENTS.filter((event) => event.eventName === '金币雨').sort(
+  (a, b) =>
+    COIN_RAIN_RARITY_ORDER[b.rarity] - COIN_RAIN_RARITY_ORDER[a.rarity] ||
+    (b.rolledValue ?? Number.NEGATIVE_INFINITY) - (a.rolledValue ?? Number.NEGATIVE_INFINITY),
+)[0]
 
 describe('PandoraEventsPage', () => {
   it('默认按名称合并分组，按组内最高稀有度从高到低排列', () => {
@@ -57,8 +67,8 @@ describe('PandoraEventsPage', () => {
     await user.click(screen.getByRole('button', { name: '展开 金币雨' }))
     const eventRows = getEventRows()
     expect(eventRows).toHaveLength(COIN_RAIN_COUNT)
-    if (!NEWEST_COIN_RAIN) throw new Error('缺少测试数据:金币雨')
-    expect(eventRows[0].textContent).toContain(NEWEST_COIN_RAIN.eventTitle)
+    if (!TOP_COIN_RAIN) throw new Error('缺少测试数据:金币雨')
+    expect(eventRows[0].textContent).toContain(TOP_COIN_RAIN.eventTitle)
 
     await user.click(screen.getByRole('button', { name: '收起 金币雨' }))
     expect(getEventRows()).toHaveLength(0)

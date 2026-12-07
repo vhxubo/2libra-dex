@@ -11,7 +11,19 @@ export const RARITY_ORDER: Record<string, number> = Object.fromEntries(
   RARITIES.map((rarity, index) => [rarity, index]),
 )
 
-/** 按事件名称合并为分组；组内事件保持传入顺序（时间从新到旧）。 */
+/** 组内事件排序：稀有度从高到低，同稀有度按数值从大到小，无数值者靠后；同值回退到时间从新到旧。 */
+function compareGroupEvents(a: PandoraEvent, b: PandoraEvent): number {
+  const rarityDiff = RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity]
+  if (rarityDiff !== 0) return rarityDiff
+  const valueA = a.rolledValue
+  const valueB = b.rolledValue
+  if (valueA == null && valueB != null) return 1
+  if (valueA != null && valueB == null) return -1
+  if (valueA != null && valueB != null && valueA !== valueB) return valueB - valueA
+  return b.createdAt.localeCompare(a.createdAt)
+}
+
+/** 按事件名称合并为分组；组内事件按稀有度逆序、同稀有度按数值降序排列。 */
 export function groupEvents(events: PandoraEvent[]): EventGroup[] {
   const groups = new Map<string, EventGroup>()
   for (const event of events) {
@@ -37,6 +49,7 @@ export function groupEvents(events: PandoraEvent[]): EventGroup[] {
     if (event.createdAt > group.newestAt) group.newestAt = event.createdAt
   }
   for (const group of groups.values()) {
+    group.events.sort(compareGroupEvents)
     group.tierCodes = [...new Set(group.events.map((event) => event.tierCode))].sort()
   }
   return [...groups.values()]
@@ -99,19 +112,17 @@ export function matchesQuery(event: PandoraEvent, rawQuery: string): boolean {
   return normalizeQuery(rawQuery).every((keyword) => haystack.includes(keyword))
 }
 
-/** 事件内容键：除 id 与时间戳外的全部字段。 */
+/** 事件效果键：代码、名称、文本与数值；稀有度与 tier_code 不参与，视为同一事件的不同版本。 */
 function eventContentKey(event: PandoraEvent): string {
   return JSON.stringify([
     event.eventCode,
     event.eventName,
     event.eventTitle,
-    event.tierCode,
-    event.rarity,
     event.rolledValue,
   ])
 }
 
-/** 内容完全一致的重复事件只保留一条（取传入顺序的首条，即最新一条）；不修改原数组。 */
+/** 效果相同的事件只保留一条（取传入顺序的首条，即最新一条，稀有度/tier 随最新记录更新）；不修改原数组。 */
 export function dedupeEvents(events: PandoraEvent[]): PandoraEvent[] {
   const seen = new Set<string>()
   return events.filter((event) => {

@@ -33,7 +33,7 @@ export interface EventGroup {
   eventName: string
   /** 取组内首个事件的代码；当前数据中同名事件代码一致 */
   eventCode: string
-  /** 组内事件，保持时间从新到旧 */
+  /** 组内事件，按稀有度从高到低、同稀有度按数值从大到小排列 */
   events: PandoraEvent[]
   /** 组内最高稀有度 */
   maxRarity: Rarity

@@ -43,6 +43,17 @@ describe('dedupeEvents', () => {
     expect(result).toHaveLength(3)
   })
 
+  it('效果相同仅稀有度/tier 不同时保留最新的那条', () => {
+    const older = { ...base, id: 'older-gold', rarity: 'gold' as const, tierCode: 'gold' }
+    const result = dedupeEvents([
+      base,
+      { ...older, createdAt: '2026-10-12T00:31:00.008Z' },
+    ])
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe('newest')
+    expect(result[0].rarity).toBe('gold')
+  })
+
   it('不修改原数组', () => {
     const events = [base, { ...base, id: 'older' }]
     dedupeEvents(events)
@@ -137,18 +148,41 @@ describe('groupEvents', () => {
     expect(new Set(group.tierCodes).size).toBe(group.tierCodes.length)
   })
 
-  it('组内事件保持时间从新到旧', () => {
+  it('组内事件按稀有度降序、同稀有度按数值降序排列', () => {
     const group = groupEvents(PANDORA_EVENTS).find((item) => item.eventName === '金币雨')
     if (!group) throw new Error('缺少测试数据:金币雨')
+    // 首条应为数值最大的紫色金币雨
+    expect(group.events[0].rarity).toBe('purple')
+    expect(group.events[0].rolledValue).toBe(
+      Math.max(...group.events.map((event) => event.rolledValue ?? Number.NEGATIVE_INFINITY)),
+    )
+    for (let i = 1; i < group.events.length; i += 1) {
+      const prev = group.events[i - 1]
+      const curr = group.events[i]
+      const rarityDiff = RARITY_ORDER[prev.rarity] - RARITY_ORDER[curr.rarity]
+      expect(rarityDiff).toBeGreaterThanOrEqual(0)
+      if (rarityDiff === 0) {
+        expect((prev.rolledValue ?? Number.NEGATIVE_INFINITY)).toBeGreaterThanOrEqual(
+          curr.rolledValue ?? Number.NEGATIVE_INFINITY,
+        )
+      }
+    }
+  })
+
+  it('组内无数值事件排在最后，newestAt 仍取组内最新时间', () => {
+    const group = groupEvents(PANDORA_EVENTS).find((item) => item.eventName === '金币池！')
+    if (!group) throw new Error('缺少测试数据:金币池！')
+    const nullIndexes = group.events.flatMap((event, index) =>
+      event.rolledValue == null ? [index] : [],
+    )
+    if (nullIndexes.length > 0) {
+      expect(Math.min(...nullIndexes)).toBe(group.events.length - nullIndexes.length)
+    }
     const newest = group.events.reduce(
       (latest, event) => (event.createdAt > latest ? event.createdAt : latest),
       group.events[0].createdAt,
     )
-    expect(group.events[0].createdAt).toBe(newest)
     expect(group.newestAt).toBe(newest)
-    for (let i = 1; i < group.events.length; i += 1) {
-      expect(group.events[i - 1].createdAt >= group.events[i].createdAt).toBe(true)
-    }
   })
 
   it('过滤后分组反映过滤结果', () => {

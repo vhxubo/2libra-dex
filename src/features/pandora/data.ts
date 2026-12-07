@@ -31,7 +31,7 @@ function toEvent(raw: RawPandoraEvent): PandoraEvent {
   }
 }
 
-/** 保持 JSON 内的采集顺序（时间从新到旧）；同一事件重复触发产生的内容完全一致的记录仅保留最新一条。 */
+/** 保持 JSON 内的采集顺序（时间从新到旧）；效果相同、仅稀有度不同的重复记录仅保留最新一条。 */
 export const PANDORA_EVENTS: PandoraEvent[] = dedupeEvents(rawEvents.map(toEvent))
 
 export const PANDORA_EVENT_COUNT = PANDORA_EVENTS.length

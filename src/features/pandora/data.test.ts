@@ -9,15 +9,13 @@ describe('pandora 数据接入', () => {
     expect(PANDORA_EVENTS).toHaveLength(raw.meta.eventCount)
   })
 
-  it('内容字段完全一致的事件至多一条', () => {
+  it('效果相同的事件至多一条（稀有度/tier 不参与去重）', () => {
     const seen = new Set(
       PANDORA_EVENTS.map((event) =>
         JSON.stringify([
           event.eventCode,
           event.eventName,
           event.eventTitle,
-          event.tierCode,
-          event.rarity,
           event.rolledValue,
         ]),
       ),

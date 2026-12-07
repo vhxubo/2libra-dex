@@ -62,7 +62,7 @@ export default function PandoraEventsPage() {
       <header className="mb-5">
         <h1 className="text-xl font-bold tracking-tight sm:text-2xl">潘多拉事件</h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
-          <span>已收录 {PANDORA_EVENT_COUNT} 条事件，同名事件合并为组，默认按组内最高稀有度从高到低，点击行展开明细。</span>
+          <span>已收录 {PANDORA_EVENT_COUNT} 条事件，同名事件合并为组，默认按组内最高稀有度从高到低；组内明细按稀有度与数值从高到低，点击行展开。</span>
         </p>
       </header>
 

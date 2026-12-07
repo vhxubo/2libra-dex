@@ -16,7 +16,9 @@ rarity / tier_code / created_at / rolled_value。缺失字段按以下规则推�
      关键输出 300/600/900、邀请 500/1500/3000）；
   3. created_at 用 expire_at 减 24 小时（潘多拉事件默认生效 24 小时）；
   4. pending / expired / 空 event_code 记录跳过，未知 event_code 也跳过并告警；
-  5. 合并后按内容去重（与前端 dedupeEvents 同口径），时间从新到旧写回。
+  5. 合并后按事件效果去重（与前端 dedupeEvents 同口径）：代码/名称/文本/数值相同即视为
+     同一事件，稀有度与 tier_code 不参与去重，仅保留最新一条（旧记录的稀有度随之淘汰），
+     时间从新到旧写回。
 """
 from __future__ import annotations
 
@@ -203,13 +205,12 @@ def map_event(record: dict) -> dict | None:
 
 
 def content_key(event: dict) -> tuple:
+    """事件效果键：稀有度与 tier_code 不参与，效果相同仅稀有度不同的记录按新旧去重。"""
     payload = event["payload"]
     return (
         payload["event_code"],
         payload["event_name"],
         payload["event_title"],
-        payload["tier_code"],
-        payload["rarity"],
         payload["rolled_value"],
     )
 

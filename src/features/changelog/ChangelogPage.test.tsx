@@ -19,7 +19,7 @@ describe('更新记录页面', () => {
     expect(screen.getByRole('heading', { level: 1, name: '更新记录' })).toBeInTheDocument()
     expect(screen.getAllByText(LATEST_UPDATED_AT).length).toBeGreaterThan(0)
     expect(screen.getByText(new RegExp(`共 ${CHANGELOG_DAY_COUNT} 天更新`))).toBeInTheDocument()
-    expect(screen.getByText('数据更新')).toBeInTheDocument()
+    expect(screen.getAllByText('数据更新').length).toBeGreaterThan(0)
     expect(
       screen.getByRole('heading', { level: 2, name: '徽章与潘多拉事件数据更新' }),
     ).toBeInTheDocument()

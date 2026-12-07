@@ -17,7 +17,9 @@ describe('更新记录数据', () => {
     for (let i = 1; i < CHANGELOG_DAYS.length; i += 1) {
       expect(CHANGELOG_DAYS[i - 1].date >= CHANGELOG_DAYS[i].date).toBe(true)
     }
-    expect(CHANGELOG_DAYS[0].updates).toHaveLength(2)
+    expect(CHANGELOG_DAYS[0].updates).toHaveLength(
+      CHANGELOG.filter((entry) => entry.date === LATEST_UPDATED_AT).length,
+    )
   })
 
   it('每条记录都有合法日期、类型、标题与变更内容', () => {
