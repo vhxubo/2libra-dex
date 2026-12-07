@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import { resetActivityStatsCache } from '@/features/economy/useActivityStats'
-import TipsPage from './TipsPage'
+import InteractionsPage from './InteractionsPage'
 
 const testUser = {
   id: 'u1',
@@ -195,7 +195,7 @@ afterEach(() => {
 function renderPage() {
   return render(
     <AuthProvider>
-      <TipsPage />
+      <InteractionsPage />
     </AuthProvider>,
   )
 }
@@ -206,7 +206,7 @@ function activityRequests(): string[] {
     .filter((url) => url.includes('/api/auth/activity-stats'))
 }
 
-describe('TipsPage', () => {
+describe('InteractionsPage', () => {
   it('头部展示四个方向的统计，明细按 tab 切换', async () => {
     renderPage()
 
@@ -234,6 +234,9 @@ describe('TipsPage', () => {
       'true',
     )
     expect(screen.getByText('去向构成')).toBeInTheDocument()
+    // 构成用饼图展示：图例给出帖子 / 评论打赏的笔数与金币
+    expect(screen.getByText('帖子打赏')).toBeInTheDocument()
+    expect(screen.getByText('8 笔 · 600 金币')).toBeInTheDocument()
     expect(screen.getByText('打赏排名')).toBeInTheDocument()
     expect(screen.queryByText('谁打赏给我')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '@alice' })).not.toBeInTheDocument()

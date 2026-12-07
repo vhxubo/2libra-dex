@@ -156,10 +156,11 @@ src/
     components/RewardBreakdown.tsx  # 慷慨解囊详情里的打赏去向面板
     components/ReactionBreakdown.tsx # 温暖的人 / 观点不错详情里的表态明细面板
     *.test.ts(x)         # 单元测试与交互测试
-  features/tips/         # 互动统计页(打赏支出 / 收到打赏 / 送出表情 / 收到表情)
+  features/interactions/ # 互动统计页(打赏支出 / 收到打赏 / 送出表情 / 收到表情)
     directionSummary.ts  # 总额 / 均值 / 时间跨度 / 覆盖率 / 按方向主指标的排名 / 数据截至日期(纯函数)
     useDirectionStats.ts # 复用金币流水数据层,分别派生四个方向的汇总与排名
-    TipsPage.tsx         # 页面:四个方向的概览、tab 明细、排名、构成与说明
+    InteractionsPage.tsx # 页面:四个方向的概览、tab 明细、排名、构成与说明
+    components/KindPieChart.tsx # 去向构成环形饼图(Recharts)与图例
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
@@ -172,7 +173,7 @@ src/
 | --- | --- |
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
-| `/tips` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情) |
+| `/interactions` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情;旧路径 `/tips` 重定向至此) |
 | `/gif-maker` | GIF 工具 |
 | `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
 | `/auth/callback` | OAuth 授权回跳处理(无界面内容,完成后跳回图鉴) |
@@ -228,7 +229,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | `/api/auth/session` | GET | 依据 cookie 返回当前用户；access_token 过期时提前刷新并轮换 cookie，授权链失效时清 cookie 并返回 401 |
 | `/api/auth/user-badges` | GET | 登录用户的已获得徽章 code 列表,代理 `GET /api/v1/users/:userName/badges`,无会话 401 |
 | `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
-| `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reward-in\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|receive_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、最多落点,收到类流水(`reward-in` / `reaction-in`)额外返回对手方榜单;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401。互动统计页(`/tips`)四个方向都用这个端点,表情侧不带 `emoji` 参数(统计全部表情) |
+| `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reward-in\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|receive_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、最多落点,收到类流水(`reward-in` / `reaction-in`)额外返回对手方榜单;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401。互动统计页(`/interactions`)四个方向都用这个端点,表情侧不带 `emoji` 参数(统计全部表情) |
 | `/api/auth/reward-stats` | GET | 旧路径,等价于 `activity-stats?type=reward`,保留给缓存了旧版前端(含 PWA)的浏览器 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
@@ -268,18 +269,18 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 面板只在打开该徽章详情时按需拉取,未登录展示登录入口,缺少 `read:economy` 时引导「授权查看」,401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。缓存策略见下方「互动明细的按天缓存」。
 
-### 互动统计页(`/tips`)
+### 互动统计页(`/interactions`)
 
 独立页面,分四个方向统计打赏与表情互动,数据都来自金币流水。头部并排展示四个方向的汇总,明细按「我打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情」四个 tab 切换,同一时间只渲染当前 tab 的内容:
 
 - **头部汇总**:四个方向各一张卡片(打赏看金币合计、笔数、平均每笔;表情看次数、流水合计金币),均带时间跨度与最近一笔,下方统一标注数据截至日期。
-- **我打赏给他人**(`reason=send_reward`):按金币从多到少列出前 20 个落点(帖子与评论可点回 2libra 原文),以及帖子 / 评论 / 文章 / 其他的去向构成。
+- **我打赏给他人**(`reason=send_reward`):按金币从多到少列出前 20 个落点(帖子与评论可点回 2libra 原文),以及帖子 / 评论 / 文章 / 其他的去向构成环形饼图。
 - **他人打赏给我**(`reason=receive_reward`):列出打赏人排名(头像 + 用户名,可点开对方主页)与收到的打赏落在哪。
-- **我送出的表情**(`reason=send_reaction`):按次数从多到少列出送出最多的落点,以及帖子 / 评论 / 文章的去向构成。
+- **我送出的表情**(`reason=send_reaction`):按次数从多到少列出送出最多的落点,以及帖子 / 评论 / 文章的去向构成环形饼图。
 - **我收到的表情**(`reason=get_reaction`):列出谁给的表情最多(头像 + 用户名,可点开对方主页)与收到表情最多的落点。
 - **数据截至**:金币流水是 T+1 落库,今天发生的互动当天统计不到,页面固定标注「数据截至 <前一天>」;扫到上限仍未扫完时额外说明覆盖比例。
 
-方向之间的口径不同:打赏支出与送出的表情只记录落点(帖子或评论),流水里没有被打赏 / 被表态的人,所以只有落点排名;收到的打赏与收到的表情带对手方(`from_user`,打赏缺失时退回文档里的 `reward_user`),因此能给出对方用户名。同一帖子或评论的多次互动会合并。榜单主指标随方向切换——打赏按金币排,表情按次数排,构成占比也用对应口径计算。
+方向之间的口径不同:打赏支出与送出的表情只记录落点(帖子或评论),流水里没有被打赏 / 被表态的人,所以只有落点排名;收到的打赏与收到的表情带对手方(`from_user`,打赏缺失时退回文档里的 `reward_user`),因此能给出对方用户名。同一帖子或评论的多次互动会合并。榜单主指标随方向切换——打赏按金币排,表情按次数排,构成占比也用对应口径计算。去向构成用 Recharts 环形饼图(`components/KindPieChart.tsx`)呈现:圆环中心是构成合计,图例逐项给出笔数、金币与占比,分片配色取主题变量 `--color-chart-*`,深色模式自动换色。
 
 页面与徽章详情共用 `features/economy` 的数据层和同一份缓存(`2libra:activity-stats:{用户名}:reward:-`),收到的打赏、送出与收到的表情分别另存 `...:reward_in:-`、`...:reaction_out:-`、`...:reaction_in:-`;同一天内不会因为「先看面板再看页面」而重复扫描流水,缓存按自然日失效,跨零点重新统计一次,也可点「刷新」强制回源。四个方向分两批拉取(打赏两个方向先跑,表情两个方向等它们落定后再拉),避免四份流水同时翻页被上游限流;表情侧单独失败时只在对应 tab 内提示重试,不影响已拿到的打赏数据。未登录展示登录入口,缺少 `read:economy` 时引导授权,两者都只读流水。
 

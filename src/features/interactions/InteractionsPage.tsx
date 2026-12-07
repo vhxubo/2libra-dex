@@ -10,7 +10,6 @@ import {
   profileUrl,
 } from '@/features/economy/format'
 import type {
-  ActivityKindSummary,
   ActivityPerson,
   ActivityTarget,
   ActivityTargetKind,
@@ -18,6 +17,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { useDirectionStats, type DirectionId, type DirectionSide } from './useDirectionStats'
 import { ledgerCutoff, metricValue, type DirectionSummary } from './directionSummary'
+import { KindPieChart } from './components/KindPieChart'
 
 /** tab 顺序：打赏两个方向在前，表情两个方向在后。 */
 const ORDER: readonly DirectionId[] = ['tip_out', 'tip_in', 'reaction_out', 'reaction_in']
@@ -174,48 +174,6 @@ function StatCard({ side }: { side: DirectionSide }) {
         </>
       )}
     </section>
-  )
-}
-
-function KindSection({
-  title,
-  items,
-  total,
-  metric,
-  labels,
-  unit,
-}: {
-  title: string
-  items: ActivityKindSummary[]
-  total: number
-  metric: 'coins' | 'count'
-  labels: Record<ActivityTargetKind, string>
-  unit: string
-}) {
-  if (items.length === 0) return null
-  const ordered = [...items].sort(
-    (a, b) => metricValue(b, metric) - metricValue(a, metric) || b.count - a.count,
-  )
-  return (
-    <div className="space-y-2">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <ul className="space-y-2.5">
-        {ordered.map((item) => (
-          <li key={item.kind} className="space-y-1">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="text-muted-foreground">{labels[item.kind]}</span>
-              <span className="tabular-nums text-foreground">
-                {formatCoins(item.count)} {unit} · {formatCoins(item.coins)} 金币
-                <span className="ml-1 text-muted-foreground">
-                  ({formatPercent(metricValue(item, metric), total)}%)
-                </span>
-              </span>
-            </div>
-            <Bar ratio={metricValue(item, metric) / Math.max(1, total)} />
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }
 
@@ -451,12 +409,12 @@ function DirectionPanel({ side }: { side: DirectionSide }) {
       className={cn(
         'grid grid-cols-1 gap-6',
         hasKind
-          ? 'md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]'
+          ? 'md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]'
           : 'lg:grid-cols-2',
       )}
     >
       {hasKind ? (
-        <KindSection
+        <KindPieChart
           title={config.kindTitle ?? ''}
           items={side.data?.byKind ?? []}
           total={total}
@@ -554,7 +512,7 @@ function DirectionTabs({
   )
 }
 
-export default function TipsPage() {
+export default function InteractionsPage() {
   const { status, login, loginAvailable } = useAuth()
   const { sides, loading, error, progress, refresh } = useDirectionStats(true)
   const [tab, setTab] = useState<DirectionId>('tip_out')

@@ -10,3 +10,7 @@ coverage
 .wrangler/
 
 .zcode/
+
+# 本地 AI 助手的工作记忆，不属于项目代码
+.workbuddy-ai/
+.workbuddy/

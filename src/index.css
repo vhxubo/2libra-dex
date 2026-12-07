@@ -30,6 +30,12 @@
   --color-input: #cbd5e1;
   --color-ring: #2563eb;
 
+  /* 图表配色：构成饼图的分片色，浅色/深色各一套，切换主题时 SVG 直接跟随 */
+  --color-chart-1: #2563eb;
+  --color-chart-2: #0ea5e9;
+  --color-chart-3: #f59e0b;
+  --color-chart-4: #94a3b8;
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -76,4 +82,9 @@
   --color-border: #24304a;
   --color-input: #33415e;
   --color-ring: #3b82f6;
+
+  --color-chart-1: #3b82f6;
+  --color-chart-2: #38bdf8;
+  --color-chart-3: #fbbf24;
+  --color-chart-4: #64748b;
 }

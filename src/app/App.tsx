@@ -6,7 +6,7 @@ import { SiteHeader } from './SiteHeader'
 const BadgeDexPage = lazy(() => import('@/features/badges/BadgeDexPage'))
 const GifMakerPage = lazy(() => import('@/features/badges/gif/GifMakerPage'))
 const PandoraEventsPage = lazy(() => import('@/features/pandora/PandoraEventsPage'))
-const TipsPage = lazy(() => import('@/features/tips/TipsPage'))
+const InteractionsPage = lazy(() => import('@/features/interactions/InteractionsPage'))
 const AuthCallbackPage = lazy(() => import('@/features/auth/AuthCallbackPage'))
 const ChangelogPage = lazy(() => import('@/features/changelog/ChangelogPage'))
 
@@ -27,7 +27,9 @@ export default function App() {
             <Route path="/badges" element={<BadgeDexPage />} />
             <Route path="/gif-maker" element={<GifMakerPage />} />
             <Route path="/pandoras" element={<PandoraEventsPage />} />
-            <Route path="/tips" element={<TipsPage />} />
+            <Route path="/interactions" element={<InteractionsPage />} />
+            {/* 旧路径 /tips 已被 /interactions 取代，保留重定向给书签与离线缓存 */}
+            <Route path="/tips" element={<Navigate to="/interactions" replace />} />
             <Route path="/changelog" element={<ChangelogPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="*" element={<Navigate to="/badges" replace />} />
