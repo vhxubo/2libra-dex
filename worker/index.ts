@@ -1,21 +1,26 @@
+import { openSessionAccessToken, SessionAuthError, type SessionTokenContext } from './authorized'
 import {
   exchangeCodeForUser,
   OAuthError,
-  type OAuthClientConfig,
-  OAuthUnavailableError,
   parseOAuthClientConfig,
-  refreshTokens,
+  OAuthUnavailableError,
 } from './oauth'
+import {
+  fetchRewardStatsChunk,
+  RewardStatsScopeError,
+  RewardStatsUnauthorizedError,
+  RewardStatsUnavailableError,
+} from './rewardStats'
 import {
   clearedSessionCookie,
   createSessionToken,
   readSessionToken,
   sessionCookie,
-  type SessionUser,
   verifySessionData,
   verifySessionToken,
 } from './session'
-import { isAccessTokenExpired, openTokens, sealTokens, type SealedTokens } from './tokens'
+import { refreshSessionTokens } from './sessionRefresh'
+import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
 import { fetchUserBadges, UserBadgesUnavailableError } from './userBadges'
 import {
   fetchUserProgress,
@@ -36,53 +41,6 @@ interface Env {
 const AUTH_PATH_PREFIX = '/api/auth/'
 const BADGE_ICON_URL = 'https://r2.2libra.com/badge/'
 const BADGE_ICON_ID_PATTERN = /^[a-z0-9_-]{1,64}$/
-
-type RefreshResult =
-  | { kind: 'ok'; tokens: SealedTokens; cookie: string }
-  | { kind: 'unauthorized'; message: string }
-  | { kind: 'unavailable' }
-
-/**
- * 同一 isolate 内合并并发刷新；不同 isolate 仍由上游 60 秒幂等窗口兜底。
- * key 用旧 refresh_token：轮换后新请求自然拿到新 key，不会卡在已完成的任务上。
- */
-const refreshInflight = new Map<string, Promise<RefreshResult>>()
-
-/** 刷新 2libra 令牌，并把轮换后的 refresh_token 封进新的会话 cookie。 */
-async function refreshSessionTokens(
-  user: SessionUser,
-  secret: string,
-  tokens: SealedTokens,
-  config: OAuthClientConfig | null,
-): Promise<RefreshResult> {
-  const refreshToken = tokens.refresh_token
-  if (config === null || refreshToken === undefined) return { kind: 'unavailable' }
-  const pending = refreshInflight.get(refreshToken)
-  if (pending !== undefined) return pending
-  const task = (async (): Promise<RefreshResult> => {
-    try {
-      const fresh = await refreshTokens(config, refreshToken)
-      const next: SealedTokens = { ...fresh, obtained_at: Date.now() }
-      const cookie = sessionCookie(
-        await createSessionToken(user, secret, await sealTokens(next, secret)),
-      )
-      return { kind: 'ok', tokens: next, cookie }
-    } catch (error) {
-      // c≠0（含 invalid_grant / 401）说明授权链已失效；网络或上游 5xx 只是暂时不可用。
-      if (error instanceof OAuthError) {
-        return { kind: 'unauthorized', message: error.message || '2libra 登录态已过期，请重新登录' }
-      }
-      if (error instanceof OAuthUnavailableError) return { kind: 'unavailable' }
-      return { kind: 'unavailable' }
-    }
-  })()
-  refreshInflight.set(refreshToken, task)
-  try {
-    return await task
-  } finally {
-    refreshInflight.delete(refreshToken)
-  }
-}
 
 /** 授权链已失效：清除会话 cookie，让前端回到未登录态并引导重新授权。 */
 function expiredSessionResponse(message: string): Response {
@@ -172,6 +130,8 @@ async function handleAuthRequest(request: Request, env: Env): Promise<Response> 
       return handleUserBadges(request, env)
     case 'GET /api/auth/user-progress':
       return handleUserProgress(request, env)
+    case 'GET /api/auth/reward-stats':
+      return handleRewardStats(request, env)
     case 'POST /api/auth/logout':
       return Response.json({ ok: true }, { headers: { 'Set-Cookie': clearedSessionCookie() } })
     default:
@@ -304,63 +264,44 @@ async function handleUserProgress(request: Request, env: Env): Promise<Response>
   if (secret === undefined) {
     return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
   }
-  const cookieToken = readSessionToken(request.headers.get('cookie'))
-  const session = cookieToken === null ? null : await verifySessionData(cookieToken, secret)
-  if (session === null) {
-    return Response.json({ message: '未登录或会话已过期' }, { status: 401 })
-  }
-  const { user } = session
-  // 旧会话没有令牌快照，私密介绍匿名读不到；直接要求重新授权，避免误报「上游不可用」。
-  if (session.tokens === undefined) {
-    return expiredSessionResponse('会话缺少 2libra 授权信息，请重新登录')
-  }
   const config = parseOAuthClientConfig(env)
-  const opened = await openTokens(session.tokens, secret)
-  // 会话里有密文却解不开（密钥轮换、密文损坏）：不能悄悄退回匿名，否则私有介绍会误报上游 404。
-  if (opened === null) {
-    return expiredSessionResponse('会话授权信息已失效，请重新登录')
-  }
-  let tokens = opened
-  let refreshedCookie: string | null = null
-
-  /** 刷新令牌并轮换会话 cookie；与 session 端点共享单飞，避免并发把旧令牌用第二次。 */
-  const refresh = async (): Promise<RefreshResult> => {
-    const result = await refreshSessionTokens(user, secret, tokens, config)
-    if (result.kind === 'ok') {
-      tokens = result.tokens
-      refreshedCookie = result.cookie
-    }
-    return result
-  }
-
-  let metrics
+  let context: SessionTokenContext | null = null
   try {
-    let accessToken = tokens.access_token
-    if (isAccessTokenExpired(tokens)) {
-      const result = await refresh()
-      // 授权链已失效：保留会话只会让「已登录」与「刷新 401」长期并存，直接请用户重新授权。
-      if (result.kind === 'unauthorized') return expiredSessionResponse(result.message)
-      accessToken = tokens.access_token
-    }
+    context = await openSessionAccessToken(request, secret, config)
+    const username = context.user.username
+    let metrics
     try {
-      metrics = await fetchUserProgress(user.username, accessToken)
+      metrics = await fetchUserProgress(username, context.accessToken)
     } catch (error) {
       if (!(error instanceof UserProgressUnauthorizedError)) throw error
       // 401：令牌过期或已撤销，刷新一次再重试；已主动刷新过则不再重复轮换
-      if (refreshedCookie !== null) throw error
-      const result = await refresh()
-      if (result.kind === 'unauthorized') return expiredSessionResponse(result.message)
-      if (result.kind !== 'ok') throw error
-      metrics = await fetchUserProgress(user.username, tokens.access_token)
+      if (context.rotatedCookie !== null) throw error
+      await context.refresh()
+      metrics = await fetchUserProgress(username, context.accessToken)
     }
+    return progressResponse(
+      username,
+      metrics,
+      context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie },
+    )
   } catch (error) {
-    const headers = refreshedCookie === null ? undefined : { 'Set-Cookie': refreshedCookie }
+    // 刷新过令牌时把轮换后的 cookie 一并带回，避免浏览器继续使用旧 refresh_token。
+    const headers =
+      context?.rotatedCookie === null || context === null
+        ? undefined
+        : { 'Set-Cookie': context.rotatedCookie }
+    if (error instanceof SessionAuthError) {
+      return error.clearCookie
+        ? expiredSessionResponse(error.message)
+        : Response.json({ message: error.message }, { status: error.status })
+    }
+    const username = context?.user.username
     // 403 insufficient_scope：about 是 read 端点，只带 profile 的旧令牌会被拒。
     // 公开介绍可以匿名读，先降级；私有介绍匿名 404，只能请用户重新授权补上 read。
-    if (error instanceof UserProgressScopeError) {
+    if (error instanceof UserProgressScopeError && username !== undefined) {
       try {
-        const anonymous = await fetchUserProgress(user.username)
-        return progressResponse(user.username, anonymous, headers)
+        const anonymous = await fetchUserProgress(username)
+        return progressResponse(username, anonymous, headers)
       } catch {
         return Response.json(
           { message: '2libra 授权缺少读取权限，请重新登录' },
@@ -379,11 +320,6 @@ async function handleUserProgress(request: Request, env: Env): Promise<Response>
     }
     return Response.json({ message: '个人进展获取失败，请稍后重试' }, { status: 500, headers })
   }
-  return progressResponse(
-    user.username,
-    metrics,
-    refreshedCookie === null ? undefined : { 'Set-Cookie': refreshedCookie },
-  )
 }
 
 /** 个人常量成功响应：结果不缓存，必要时带上轮换后的会话 cookie。 */
@@ -396,4 +332,82 @@ function progressResponse(
     { username, metrics },
     { headers: { 'Cache-Control': 'no-store', ...headers } },
   )
+}
+
+/** 流水页码：上游只接受 1～10000 的整数。 */
+function parseRewardPage(raw: string | null): number | null {
+  if (raw === null) return 1
+  if (!/^\d+$/.test(raw)) return null
+  const page = Number(raw)
+  return page >= 1 && page <= 10000 ? page : null
+}
+
+/**
+ * 登录用户的打赏去向：按 reason=send_reward 翻金币流水，聚合帖子/评论构成、
+ * 消耗最多的落点与打赏最多的对象。一次只扫描一段页码，前端按 nextPage 续拉。
+ */
+async function handleRewardStats(request: Request, env: Env): Promise<Response> {
+  const secret = env.AUTH_SESSION_KEY
+  if (secret === undefined) {
+    return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
+  }
+  const page = parseRewardPage(new URL(request.url).searchParams.get('page'))
+  if (page === null) {
+    return Response.json({ message: 'page 参数非法' }, { status: 400 })
+  }
+  const config = parseOAuthClientConfig(env)
+  let context: SessionTokenContext | null = null
+  try {
+    context = await openSessionAccessToken(request, secret, config)
+    let chunk
+    try {
+      chunk = await fetchRewardStatsChunk(context.accessToken, page, context.user)
+    } catch (error) {
+      if (!(error instanceof RewardStatsUnauthorizedError) || context.rotatedCookie !== null) {
+        throw error
+      }
+      // 401：令牌过期或已撤销，刷新一次再重试
+      await context.refresh()
+      chunk = await fetchRewardStatsChunk(context.accessToken, page, context.user)
+    }
+    return Response.json(
+      { username: context.user.username, ...chunk },
+      {
+        headers: {
+          'Cache-Control': 'no-store',
+          ...(context.rotatedCookie === null ? {} : { 'Set-Cookie': context.rotatedCookie }),
+        },
+      },
+    )
+  } catch (error) {
+    const headers =
+      context?.rotatedCookie === null || context === null
+        ? undefined
+        : { 'Set-Cookie': context.rotatedCookie }
+    if (error instanceof SessionAuthError) {
+      return error.clearCookie
+        ? expiredSessionResponse(error.message)
+        : Response.json({ message: error.message }, { status: error.status })
+    }
+    if (error instanceof RewardStatsScopeError) {
+      return Response.json(
+        {
+          message: '2libra 授权缺少读取金币流水的权限，请重新授权',
+          code: 'insufficient_scope',
+          required_scope: 'read:economy',
+        },
+        { status: 403, headers },
+      )
+    }
+    if (error instanceof RewardStatsUnauthorizedError) {
+      return Response.json(
+        { message: '2libra 登录态已过期，请重新登录' },
+        { status: 401, headers: { 'Set-Cookie': clearedSessionCookie() } },
+      )
+    }
+    if (error instanceof RewardStatsUnavailableError) {
+      return Response.json({ message: error.message }, { status: 502, headers })
+    }
+    return Response.json({ message: '打赏数据获取失败，请稍后重试' }, { status: 500, headers })
+  }
 }

@@ -27,6 +27,16 @@ export interface ChangelogDay {
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: '2026-12-07',
+    kind: 'feature',
+    title: '慷慨解囊详情展示打赏去向',
+    changes: [
+      '新增「打赏去向」面板：累计打赏、平均每笔、时间跨度，以及帖子 / 评论 / 文章的笔数与金额构成。',
+      '按金币流水聚合消耗最多的帖子或评论、打赏最多的对象及各自金额，登录后可查看。',
+      '按需申请 read:economy 权限读取金币流水；数据为 T+1 口径，今天及未同步的打赏不计入。',
+    ],
+  },
+  {
+    date: '2026-12-07',
     kind: 'data',
     title: '按效果文本去重潘多拉事件',
     changes: [

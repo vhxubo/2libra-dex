@@ -6,6 +6,7 @@ import { AuthProvider } from '@/features/auth/AuthContext'
 import type { OAuthUser } from '@/features/auth/types'
 import BadgeDexPage from './BadgeDexPage'
 import { resetEarnedBadgesCache } from './useEarnedBadges'
+import { resetRewardStatsCache } from './useRewardStats'
 import { resetUserProgressCache } from './useUserProgress'
 
 const testUser: OAuthUser = {
@@ -48,6 +49,38 @@ const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
     }
     return Promise.resolve(Response.json({ username: 'jimmy', metrics: userProgressMetrics }))
   }
+  if (url.includes('/api/auth/reward-stats')) {
+    return Promise.resolve(
+      Response.json({
+        username: 'jimmy',
+        page: 1,
+        nextPage: null,
+        totalPages: 1,
+        totalCount: 3,
+        scannedCount: 3,
+        scannedCoins: 120,
+        firstAt: '2026-01-01T00:00:00.000Z',
+        lastAt: '2026-11-01T00:00:00.000Z',
+        byKind: [
+          { kind: 'post', count: 2, coins: 100 },
+          { kind: 'comment', count: 1, coins: 20 },
+        ],
+        topRecipients: [
+          { id: 'u2', username: 'alice', avatarUrl: null, count: 2, coins: 100 },
+        ],
+        topTargets: [
+          {
+            path: '/post/dev/abc',
+            title: '打赏最多的帖子',
+            excerpt: null,
+            kind: 'post',
+            count: 2,
+            coins: 100,
+          },
+        ],
+      }),
+    )
+  }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
 })
 
@@ -65,6 +98,7 @@ beforeEach(() => {
   ]
   resetEarnedBadgesCache()
   resetUserProgressCache()
+  resetRewardStatsCache()
 })
 
 afterEach(() => {
@@ -448,5 +482,31 @@ describe('BadgeDexPage', () => {
 
     expect((await screen.findByTestId('owned-count')).textContent).toContain('1')
     expect(screen.queryByTestId('earned-error')).not.toBeInTheDocument()
+  })
+
+  it('慷慨解囊详情展示打赏去向与打赏最多的人', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=open_handed')
+
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('打赏去向')).toBeInTheDocument()
+    expect(await dialog.findByText('打赏最多的帖子')).toBeInTheDocument()
+    expect(dialog.getByText('@alice')).toBeInTheDocument()
+    expect(dialog.getByText(/2 笔 · 100 金币/)).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/reward-stats')),
+    ).toHaveLength(1)
+  })
+
+  it('其他徽章详情不请求打赏流水', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=followers')
+
+    const dialog = within(await screen.findByRole('dialog'))
+    await waitFor(() => expect(dialog.getByText('获取条件')).toBeInTheDocument())
+    expect(dialog.queryByText('打赏去向')).not.toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/reward-stats')),
+    ).toHaveLength(0)
   })
 })

@@ -4,21 +4,32 @@ export const OAUTH_AUTHORIZE_URL = 'https://2libra.com/oauth/authorize'
 
 const STATE_STORAGE_KEY = 'oauth_state'
 const VERIFIER_STORAGE_KEY = 'oauth_code_verifier'
+const RETURN_TO_STORAGE_KEY = 'oauth_return_to'
 
 /**
  * 授权申请的 scope：`profile` 覆盖 `/v1/me`，`read` 覆盖公开读端点
  * （`/v1/users/:name/about` 属于 read 端点，只带 profile 的令牌会被 403 insufficient_scope）。
  * 重新授权是整体替换，两个都要带上。
  */
-const OAUTH_SCOPE = 'read profile'
+const BASE_SCOPE = 'read profile'
+/**
+ * 金币流水（`/v1/me/coins/transactions`）额外需要 `read:economy`。
+ * 这属于「能看我的每一笔金币收支」，只在用户主动查看打赏去向时单独申请，不混进普通登录。
+ */
+const ECONOMY_SCOPE = 'read profile read:economy'
 
 /** 构造 2libra 授权页跳转地址；v1 强制 PKCE S256。 */
-export function buildAuthorizeUrl(config: AuthConfig, state: string, codeChallenge: string): string {
+export function buildAuthorizeUrl(
+  config: AuthConfig,
+  state: string,
+  codeChallenge: string,
+  options?: { economy?: boolean },
+): string {
   const params = new URLSearchParams({
     client_id: config.client_id,
     redirect_uri: config.redirect_uri,
     response_type: 'code',
-    scope: OAUTH_SCOPE,
+    scope: options?.economy === true ? ECONOMY_SCOPE : BASE_SCOPE,
     state,
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
@@ -69,13 +80,31 @@ export function parseCallbackParams(params: URLSearchParams): OAuthCallbackParam
   return { status: 'invalid' }
 }
 
-/** 记录本次授权的 state 与 PKCE verifier，供回跳后一次性校验。 */
-export function stashOAuthState(state: string, verifier: string): void {
+/** 记录本次授权的 state、PKCE verifier 与回跳路径，供回跳后一次性校验。 */
+export function stashOAuthState(state: string, verifier: string, returnTo?: string): void {
   try {
     sessionStorage.setItem(STATE_STORAGE_KEY, state)
     sessionStorage.setItem(VERIFIER_STORAGE_KEY, verifier)
+    if (isSameOriginPath(returnTo)) sessionStorage.setItem(RETURN_TO_STORAGE_KEY, returnTo)
+    else sessionStorage.removeItem(RETURN_TO_STORAGE_KEY)
   } catch {
     // sessionStorage 不可用时回跳校验必然失败，用户重新发起登录即可
+  }
+}
+
+/** 只接受站内路径，避免把授权回跳变成开放重定向。 */
+function isSameOriginPath(path: string | undefined): path is string {
+  return path !== undefined && path.length <= 500 && path.startsWith('/') && !path.startsWith('//')
+}
+
+/** 取出并清除授权前所在页面；没有记录时返回 null。 */
+export function consumeOAuthReturnTo(): string | null {
+  try {
+    const path = sessionStorage.getItem(RETURN_TO_STORAGE_KEY)
+    sessionStorage.removeItem(RETURN_TO_STORAGE_KEY)
+    return isSameOriginPath(path ?? undefined) ? path : null
+  } catch {
+    return null
   }
 }
 

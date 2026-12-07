@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildAuthorizeUrl,
+  consumeOAuthReturnTo,
   consumeOAuthState,
   consumeOAuthVerifier,
   generatePkce,
@@ -27,6 +28,15 @@ describe('buildAuthorizeUrl', () => {
     expect(url.searchParams.get('state')).toBe('st-1')
     expect(url.searchParams.get('code_challenge')).toBe('chal-1')
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+  })
+
+  it('economy 模式额外申请 read:economy，普通登录只申请 read profile', () => {
+    const config = { client_id: 'cid', redirect_uri: 'https://app/cb' }
+    const economy = new URL(buildAuthorizeUrl(config, 'st-1', 'chal-1', { economy: true }))
+    expect(economy.searchParams.get('scope')).toBe('read profile read:economy')
+
+    const plain = new URL(buildAuthorizeUrl(config, 'st-1', 'chal-1', { economy: false }))
+    expect(plain.searchParams.get('scope')).toBe('read profile')
   })
 })
 
@@ -92,5 +102,20 @@ describe('state 与 verifier 存取', () => {
   it('未存过时返回 null', () => {
     expect(consumeOAuthState()).toBeNull()
     expect(consumeOAuthVerifier()).toBeNull()
+  })
+
+  it('记录授权前页面，回跳后取回并清除；只接受站内路径', () => {
+    stashOAuthState('s1', 'v1', '/badges?badge=open_handed')
+    expect(consumeOAuthReturnTo()).toBe('/badges?badge=open_handed')
+    expect(consumeOAuthReturnTo()).toBeNull()
+
+    stashOAuthState('s2', 'v2', 'https://evil.example.com/phish')
+    expect(consumeOAuthReturnTo()).toBeNull()
+
+    stashOAuthState('s3', 'v3', '//evil.example.com')
+    expect(consumeOAuthReturnTo()).toBeNull()
+
+    stashOAuthState('s4', 'v4')
+    expect(consumeOAuthReturnTo()).toBeNull()
   })
 })

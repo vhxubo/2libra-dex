@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from './AuthContext'
-import { consumeOAuthState, consumeOAuthVerifier, parseCallbackParams } from './oauth'
+import { consumeOAuthReturnTo, consumeOAuthState, consumeOAuthVerifier, parseCallbackParams } from './oauth'
 import type { OAuthUser } from './types'
 
 type CallbackUiState = { kind: 'working' } | { kind: 'error'; message: string }
@@ -58,7 +58,7 @@ export default function AuthCallbackPage() {
           return
         }
         await refresh()
-        navigate('/badges', { replace: true })
+        navigate(consumeOAuthReturnTo() ?? '/badges', { replace: true })
       } catch {
         setUi({ kind: 'error', message: '网络异常，登录失败，请重试' })
       }

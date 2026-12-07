@@ -16,6 +16,7 @@ import { BadgeImage } from './BadgeImage'
 import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
 import { LevelChip } from './LevelChip'
+import { RewardBreakdown } from './RewardBreakdown'
 import type { BadgeProgress } from '../progressRules'
 
 interface BadgeDetailDialogProps {
@@ -151,6 +152,16 @@ export function BadgeDetailDialog({
                 <BadgeProgressView progress={progress} variant="detail" />
               </div>
             </section>
+          )}
+
+          {badge.id === 'open_handed' && (
+            <RewardBreakdown
+              tipOutCoins={
+                progress?.status === 'measured'
+                  ? (progress.clauses.find((clause) => clause.key === 'tip_out_coins')?.value ?? null)
+                  : null
+              }
+            />
           )}
 
           <section>

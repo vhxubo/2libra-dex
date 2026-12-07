@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuthCallbackPage from './AuthCallbackPage'
 import { AuthProvider } from './AuthContext'
@@ -30,13 +30,18 @@ const fetchMock = vi.fn((...args: [RequestInfo | URL, RequestInit?]): Promise<Re
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
 })
 
+function BadgesProbe() {
+  const location = useLocation()
+  return <div data-testid="badges-page" data-search={location.search} />
+}
+
 function renderPage(query: string) {
   return render(
     <MemoryRouter initialEntries={[`/auth/callback${query}`]}>
       <AuthProvider>
         <Routes>
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
-          <Route path="/badges" element={<div data-testid="badges-page" />} />
+          <Route path="/badges" element={<BadgesProbe />} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>,
@@ -75,6 +80,17 @@ describe('AuthCallbackPage', () => {
     })
     expect(sessionStorage.getItem('oauth_state')).toBeNull()
     expect(sessionStorage.getItem('oauth_code_verifier')).toBeNull()
+  })
+
+  it('授权前记录的回跳路径在完成后恢复', async () => {
+    sessionStorage.setItem('oauth_state', 'state-1')
+    sessionStorage.setItem('oauth_code_verifier', 'verifier-1')
+    sessionStorage.setItem('oauth_return_to', '/badges?badge=open_handed')
+    renderPage('?code=abc&state=state-1')
+
+    const page = await screen.findByTestId('badges-page')
+    expect(page.getAttribute('data-search')).toBe('?badge=open_handed')
+    expect(sessionStorage.getItem('oauth_return_to')).toBeNull()
   })
 
   it('PKCE verifier 缺失时提示重新登录，不发起交换', async () => {

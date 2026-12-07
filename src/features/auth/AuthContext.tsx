@@ -17,8 +17,11 @@ interface AuthContextValue {
   user: OAuthUser | null
   /** OAuth 是否已配置（决定登录入口是否可用）。 */
   loginAvailable: boolean
-  /** 跳转到 2libra 授权页；配置不可用时抛错。 */
-  login: () => Promise<void>
+  /**
+   * 跳转到 2libra 授权页；配置不可用时抛错。
+   * `economy` 为 true 时额外申请 `read:economy`（读取金币流水），用于展示打赏去向。
+   */
+  login: (options?: { economy?: boolean }) => Promise<void>
   /** 退出登录并清除服务端会话。 */
   logout: () => Promise<void>
   /** 重新拉取会话，授权回调页用它同步登录态。 */
@@ -55,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => setLoginAvailable(false))
   }, [refresh])
 
-  const login = useCallback(async () => {
+  const login = useCallback(async (options?: { economy?: boolean }) => {
     const response = await fetch('/api/auth/config')
     if (!response.ok) {
       throw new Error('登录暂未开放，请稍后再试')
@@ -63,8 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const config = (await response.json()) as AuthConfig
     const state = generateState()
     const { verifier, challenge } = await generatePkce()
-    stashOAuthState(state, verifier)
-    window.location.href = buildAuthorizeUrl(config, state, challenge)
+    // 记住当前页面（含 ?badge= 等参数），授权回跳后直接回到原位置
+    stashOAuthState(state, verifier, `${window.location.pathname}${window.location.search}`)
+    window.location.href = buildAuthorizeUrl(config, state, challenge, options)
   }, [])
 
   const logout = useCallback(async () => {

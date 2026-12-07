@@ -558,3 +558,155 @@ describe('GET /api/auth/user-progress', () => {
     expect(await res.json()).toEqual({ message: '2libra 接口调用过于频繁，请稍后重试' })
   })
 })
+
+describe('GET /api/auth/reward-stats', () => {
+  async function sessionRequest(path: string, token: string): Promise<Request> {
+    return new Request(`https://example.com${path}`, {
+      headers: { cookie: `session=${token}` },
+    })
+  }
+
+  async function sealedSession(scope = 'read profile read:economy') {
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope,
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    return createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+  }
+
+  it('未登录返回 401', async () => {
+    const res = await worker.fetch(makeRequest('/api/auth/reward-stats'), authEnv)
+    expect(res.status).toBe(401)
+  })
+
+  it('page 参数非法时直接返回 400，不请求上游', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const res = await worker.fetch(await sessionRequest('/api/auth/reward-stats?page=0', token), authEnv)
+
+    expect(res.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('带令牌代理金币流水并返回聚合结果', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        expect(String(input)).toBe(
+          'https://2libra.com/api/v1/me/coins/transactions?reason=send_reward&page=1',
+        )
+        expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer at-1')
+        return Response.json({
+          c: 0,
+          d: {
+            items: [
+              {
+                id: 'tx-1',
+                amount: -80,
+                reason: 'send_reward',
+                relate_title: '帖子 A',
+                relate_path: '/post/dev/abc',
+                relate_comment: null,
+                created_at: '2026-11-11T02:14:33.000Z',
+                reward_user: { id: 'u2', username: 'alice', avatar_url: null },
+                from_user: null,
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 50,
+            total_pages: 1,
+          },
+        })
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const res = await worker.fetch(await sessionRequest('/api/auth/reward-stats', token), authEnv)
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.json()
+    expect(body).toMatchObject({
+      username: 'jimmy',
+      page: 1,
+      nextPage: null,
+      totalCount: 1,
+      scannedCount: 1,
+      scannedCoins: 80,
+      topRecipients: [{ username: 'alice', coins: 80, count: 1 }],
+    })
+  })
+
+  it('缺少 read:economy 时返回 403 与所需 scope，前端据此引导重新授权', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { c: 403, code: 'insufficient_scope', m: '缺少权限范围：read:economy', d: null },
+          { status: 403 },
+        ),
+      ),
+    )
+    const token = await sealedSession('read profile')
+
+    const res = await worker.fetch(await sessionRequest('/api/auth/reward-stats', token), authEnv)
+
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({
+      code: 'insufficient_scope',
+      required_scope: 'read:economy',
+    })
+  })
+
+  it('上游 401 时刷新令牌后重试，并回写轮换后的 cookie', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const url = String(input)
+        if (url.includes('/me/coins/transactions')) {
+          const authorization = (init?.headers as Record<string, string>).Authorization
+          if (authorization === 'Bearer at-1') return new Response(null, { status: 401 })
+          expect(authorization).toBe('Bearer at-2')
+          return Response.json({
+            c: 0,
+            d: { items: [], total: 0, page: 1, limit: 50, total_pages: 0 },
+          })
+        }
+        if (url.endsWith('/oauth/token')) {
+          return Response.json({
+            c: 0,
+            d: {
+              access_token: 'at-2',
+              refresh_token: 'rt-2',
+              token_type: 'Bearer',
+              expires_in: 3600,
+              scope: 'read profile read:economy',
+            },
+          })
+        }
+        throw new Error(`unexpected url: ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const res = await worker.fetch(await sessionRequest('/api/auth/reward-stats', token), authEnv)
+
+    expect(res.status).toBe(200)
+    const cookie = res.headers.get('set-cookie') ?? ''
+    expect(cookie).toContain('session=')
+    const data = await verifySessionData(
+      cookie.split(';')[0]?.replace('session=', '') ?? '',
+      authEnv.AUTH_SESSION_KEY,
+    )
+    expect((await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY))?.refresh_token).toBe('rt-2')
+  })
+})
