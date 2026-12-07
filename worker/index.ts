@@ -1,3 +1,11 @@
+import {
+  ActivityStatsScopeError,
+  ActivityStatsUnauthorizedError,
+  ActivityStatsUnavailableError,
+  fetchActivityStatsChunk,
+  type ActivityType,
+  type ReactionKind,
+} from './activityStats'
 import { openSessionAccessToken, SessionAuthError, type SessionTokenContext } from './authorized'
 import {
   exchangeCodeForUser,
@@ -5,12 +13,6 @@ import {
   parseOAuthClientConfig,
   OAuthUnavailableError,
 } from './oauth'
-import {
-  fetchRewardStatsChunk,
-  RewardStatsScopeError,
-  RewardStatsUnauthorizedError,
-  RewardStatsUnavailableError,
-} from './rewardStats'
 import {
   clearedSessionCookie,
   createSessionToken,
@@ -130,8 +132,10 @@ async function handleAuthRequest(request: Request, env: Env): Promise<Response> 
       return handleUserBadges(request, env)
     case 'GET /api/auth/user-progress':
       return handleUserProgress(request, env)
+    // 旧路径保留：老版本前端（含 PWA 缓存）仍会请求 reward-stats
+    case 'GET /api/auth/activity-stats':
     case 'GET /api/auth/reward-stats':
-      return handleRewardStats(request, env)
+      return handleActivityStats(request, env)
     case 'POST /api/auth/logout':
       return Response.json({ ok: true }, { headers: { 'Set-Cookie': clearedSessionCookie() } })
     default:
@@ -342,18 +346,43 @@ function parseRewardPage(raw: string | null): number | null {
   return page >= 1 && page <= 10000 ? page : null
 }
 
+/** URL 用连字符，代码里用下划线，避免前端拼错时静默落到默认值。 */
+function parseActivityType(raw: string | null): ActivityType | null {
+  if (raw === null || raw === 'reward') return 'reward'
+  if (raw === 'reaction-out') return 'reaction_out'
+  if (raw === 'reaction-in') return 'reaction_in'
+  return null
+}
+
+/** 表情筛选：不传表示不筛选；非法值返回 undefined 让调用方报 400。 */
+function parseActivityEmoji(raw: string | null): ReactionKind | null | undefined {
+  if (raw === null) return null
+  if (raw === 'heart') return 'heart'
+  if (raw === 'link') return 'link'
+  return undefined
+}
+
 /**
- * 登录用户的打赏去向：按 reason=send_reward 翻金币流水，聚合帖子/评论构成、
- * 消耗最多的落点与打赏最多的对象。一次只扫描一段页码，前端按 nextPage 续拉。
+ * 互动流水聚合：打赏去向（send_reward）、发出的表情（send_reaction）、
+ * 收到的表情（get_reaction）。一次只扫描一段页码，前端按 nextPage 续拉。
  */
-async function handleRewardStats(request: Request, env: Env): Promise<Response> {
+async function handleActivityStats(request: Request, env: Env): Promise<Response> {
   const secret = env.AUTH_SESSION_KEY
   if (secret === undefined) {
     return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
   }
-  const page = parseRewardPage(new URL(request.url).searchParams.get('page'))
+  const params = new URL(request.url).searchParams
+  const page = parseRewardPage(params.get('page'))
   if (page === null) {
     return Response.json({ message: 'page 参数非法' }, { status: 400 })
+  }
+  const type = parseActivityType(params.get('type'))
+  if (type === null) {
+    return Response.json({ message: 'type 参数非法' }, { status: 400 })
+  }
+  const emoji = parseActivityEmoji(params.get('emoji'))
+  if (emoji === undefined) {
+    return Response.json({ message: 'emoji 参数非法' }, { status: 400 })
   }
   const config = parseOAuthClientConfig(env)
   let context: SessionTokenContext | null = null
@@ -361,14 +390,24 @@ async function handleRewardStats(request: Request, env: Env): Promise<Response> 
     context = await openSessionAccessToken(request, secret, config)
     let chunk
     try {
-      chunk = await fetchRewardStatsChunk(context.accessToken, page, context.user)
+      chunk = await fetchActivityStatsChunk(context.accessToken, {
+        type,
+        emoji,
+        page,
+        self: context.user,
+      })
     } catch (error) {
-      if (!(error instanceof RewardStatsUnauthorizedError) || context.rotatedCookie !== null) {
+      if (!(error instanceof ActivityStatsUnauthorizedError) || context.rotatedCookie !== null) {
         throw error
       }
       // 401：令牌过期或已撤销，刷新一次再重试
       await context.refresh()
-      chunk = await fetchRewardStatsChunk(context.accessToken, page, context.user)
+      chunk = await fetchActivityStatsChunk(context.accessToken, {
+        type,
+        emoji,
+        page,
+        self: context.user,
+      })
     }
     return Response.json(
       { username: context.user.username, ...chunk },
@@ -389,7 +428,7 @@ async function handleRewardStats(request: Request, env: Env): Promise<Response> 
         ? expiredSessionResponse(error.message)
         : Response.json({ message: error.message }, { status: error.status })
     }
-    if (error instanceof RewardStatsScopeError) {
+    if (error instanceof ActivityStatsScopeError) {
       return Response.json(
         {
           message: '2libra 授权缺少读取金币流水的权限，请重新授权',
@@ -399,15 +438,15 @@ async function handleRewardStats(request: Request, env: Env): Promise<Response> 
         { status: 403, headers },
       )
     }
-    if (error instanceof RewardStatsUnauthorizedError) {
+    if (error instanceof ActivityStatsUnauthorizedError) {
       return Response.json(
         { message: '2libra 登录态已过期，请重新登录' },
         { status: 401, headers: { 'Set-Cookie': clearedSessionCookie() } },
       )
     }
-    if (error instanceof RewardStatsUnavailableError) {
+    if (error instanceof ActivityStatsUnavailableError) {
       return Response.json({ message: error.message }, { status: 502, headers })
     }
-    return Response.json({ message: '打赏数据获取失败，请稍后重试' }, { status: 500, headers })
+    return Response.json({ message: '互动数据获取失败，请稍后重试' }, { status: 500, headers })
   }
 }

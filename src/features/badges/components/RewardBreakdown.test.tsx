@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import { RewardBreakdown } from './RewardBreakdown'
-import { resetRewardStatsCache } from '../useRewardStats'
+import { resetActivityStatsCache } from '../useActivityStats'
 
 const testUser = {
   id: 'u1',
@@ -61,7 +61,7 @@ const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
   if (url.includes('/api/auth/session')) {
     return Promise.resolve(Response.json({ user: sessionUser }, { status: sessionUser ? 200 : 401 }))
   }
-  if (url.includes('/api/auth/reward-stats')) {
+  if (url.includes('/api/auth/activity-stats')) {
     return Promise.resolve(rewardHandler())
   }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
@@ -72,7 +72,7 @@ beforeEach(() => {
   fetchMock.mockClear()
   sessionUser = testUser
   rewardHandler = () => Response.json(sampleChunk)
-  resetRewardStatsCache()
+  resetActivityStatsCache()
 })
 
 afterEach(() => {
@@ -161,7 +161,7 @@ describe('RewardBreakdown', () => {
     expect(await screen.findByText(/登录后可以看清每一笔打赏/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录查看' })).toBeInTheDocument()
     expect(
-      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/reward-stats')),
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/activity-stats')),
     ).toHaveLength(0)
   })
 

@@ -117,13 +117,13 @@ pandora.json             # 潘多拉事件数据(构建时导入)
 update_data.py           # 数据导入脚本
 wrangler.jsonc           # Cloudflare Workers 部署配置(main + assets)
 worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
-  index.ts               # 路由:/api/auth/* 七个端点,其余转静态资产
+  index.ts               # 路由:/api/auth/* 八个端点,其余转静态资产
   oauth.ts               # 2libra OAuth 调用(token 交换、拉取 /me)
   authorized.ts          # 会话令牌解析:解密密文、按需刷新、统一抛 SessionAuthError
   sessionRefresh.ts      # 刷新令牌并把轮换后的 refresh_token 封回会话 cookie(单飞)
   userBadges.ts          # 通过开放 API /v1/users/:name/badges 取已获得徽章 code
   userProgress.ts        # 通过 /v1/users/:name/about 取全量个人常量并归一化为数值
-  rewardStats.ts         # 通过金币流水 reason=send_reward 聚合打赏去向(分页、分块、排序)
+  activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
   session.ts             # 会话令牌签发/校验(HMAC 签名 cookie)
   tokens.ts              # 2libra 令牌 AES-GCM 加解密与过期判断
   tsconfig.json          # worker 独立类型检查配置
@@ -148,8 +148,12 @@ src/
     userDataCache.ts     # 个人数据缓存(内存 + localStorage)公共逻辑
     useEarnedBadges.ts   # 已获得徽章缓存、后台校验、定时刷新与手动刷新
     useUserProgress.ts   # 全量个人常量缓存、后台校验、定时刷新与手动刷新
-    useRewardStats.ts    # 打赏流水分段续拉、跨段合并与内存缓存
-    components/RewardBreakdown.tsx # 慷慨解囊详情里的打赏去向面板
+    useActivityStats.ts  # 互动流水分段续拉、跨段合并与内存缓存
+    reactionConfig.ts    # 温暖的人 / 观点不错的类型、表情与文案配置
+    components/BreakdownSection.tsx # 互动面板外壳(登录态、授权、进度、重试)
+    components/BreakdownParts.tsx   # 榜单 / 构成等展示件(用户名可点开主页)
+    components/RewardBreakdown.tsx  # 慷慨解囊详情里的打赏去向面板
+    components/ReactionBreakdown.tsx # 温暖的人 / 观点不错详情里的表态明细面板
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
@@ -206,7 +210,7 @@ src/
 
 scope 基础只需两个:`profile` 覆盖 `/v1/me`,`read` 覆盖公开读端点。`read` 是必需的 —— 个人介绍 `GET /v1/users/:userName/about` 属于 read 端点,只带 `profile` 的令牌会被判 `403 insufficient_scope`(匿名反而可读,所以少一个 scope 的表现是「匿名能看、登录后 502」)。重新授权是整体替换,两个 scope 要一起申请。
 
-查看「慷慨解囊」的打赏去向还要读金币流水,需要额外的 `read:economy`。这属于「能看我的每一笔金币收支」,没有混进普通登录:用户在详情里主动点「授权查看」时,`login({ economy: true })` 才会申请 `read profile read:economy`。授权前会把当前页面(含 `?badge=open_handed`)记进 sessionStorage,回跳后原样返回;缺少该 scope 时 `/api/auth/reward-stats` 返回 `403 insufficient_scope`,面板展示「授权查看」而不是报上游故障。
+查看「慷慨解囊」的打赏去向还要读金币流水,需要额外的 `read:economy`。这属于「能看我的每一笔金币收支」,没有混进普通登录:用户在详情里主动点「授权查看」时,`login({ economy: true })` 才会申请 `read profile read:economy`。授权前会把当前页面(含 `?badge=open_handed`)记进 sessionStorage,回跳后原样返回;缺少该 scope 时 `/api/auth/activity-stats` 返回 `403 insufficient_scope`,面板展示「授权查看」而不是报上游故障。
 
 Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
@@ -217,7 +221,8 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | `/api/auth/session` | GET | 依据 cookie 返回当前用户；access_token 过期时提前刷新并轮换 cookie，授权链失效时清 cookie 并返回 401 |
 | `/api/auth/user-badges` | GET | 登录用户的已获得徽章 code 列表,代理 `GET /api/v1/users/:userName/badges`,无会话 401 |
 | `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
-| `/api/auth/reward-stats` | GET | 打赏去向:按 `reason=send_reward` 翻 `GET /api/v1/me/coins/transactions`,一次扫描 40 页(2000 笔)并聚合帖子/评论构成、消耗最多的落点与打赏最多的对象,返回 `nextPage` 供前端续拉;`page` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401 |
+| `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、表情构成、最多落点与最多对象,返回 `nextPage` 供前端续拉;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401 |
+| `/api/auth/reward-stats` | GET | 旧路径,等价于 `activity-stats?type=reward`,保留给缓存了旧版前端(含 PWA)的浏览器 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
 ### 已获得徽章(登录后)
@@ -232,16 +237,27 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 `/api/auth/user-progress` 读的始终是**当前登录用户自己**的介绍(用户名取自会话,不接收前端传入的用户名),开放 API 也没有 `GET /v1/me/about` 这样的本人专用读端点,读本人介绍与读他人介绍共用 `GET /v1/users/:userName/about`。带令牌调用因此能读到 `is_public:false` 的私有介绍(匿名会 404);只暴露白名单 key 与中文标签,不返回介绍正文。令牌缺少 `read` scope 时该端点返回 `403 insufficient_scope`,Worker 会先降级匿名读一次公开介绍,匿名也读不到(私有介绍)才返回 401 请用户重新授权。常量是渲染素材而非账户余额接口,查金币余额请用 `GET /api/v1/me/coins/balance`。拉取失败时不展示进展、默认排序退化为名称升序,不影响图鉴浏览;旧会话缺少令牌快照或令牌密文解不开时接口直接 401,重新登录一次即可恢复。前端同时兼容旧版 Worker 下发的数字字符串常量。
 
-### 打赏去向(慷慨解囊,登录后)
+### 互动明细(慷慨解囊 / 温暖的人 / 观点不错,登录后)
 
-「慷慨解囊」的详情弹窗在「我的进展」下方多一块「打赏去向」:累计打赏金币、笔数、平均每笔与时间跨度,帖子 / 评论 / 文章的笔数与金额构成,以及「消耗最多的地方」(具体帖子或评论)与「打赏最多的人」(对象 + 金额 + 笔数)。
+三枚「看行为」的徽章在详情弹窗里各带一块明细,数据都来自同一条金币流水(`GET /v1/me/coins/transactions`),只是 `reason` 与筛选口径不同:
 
-开放 API 没有打赏列表或打赏聚合端点,只能按 `reason=send_reward` 翻 `GET /v1/me/coins/transactions`(每页固定 50 条,无 `limit` 参数,T+1 落库)。为了避免 Workers 子请求上限,`/api/auth/reward-stats` 一次只扫描 40 页(2000 笔),返回 `nextPage`;前端 `useRewardStats` 续拉后续分段,并按「同 key 合并金额与笔数、重排取前 10」拼接榜单,最多续拉 10 段。聚合口径:
+| 徽章 | 面板 | 流水 reason | 口径 |
+| --- | --- | --- | --- |
+| 慷慨解囊 | 打赏去向 | `send_reward` | 累计打赏金币、笔数、平均每笔与时间跨度,帖子 / 评论 / 文章构成,消耗最多的落点,打赏最多的人 |
+| 温暖的人 | ❤️ 送给了谁 | `send_reaction` | 只统计 ❤️:累计数量、表情构成、去向构成、送出最多的地方、送给最多的人 |
+| 观点不错 | 👍 是谁给的 | `get_reaction` | 只统计 👍:累计数量、表情构成、来源构成、收到最多的地方、谁给的最多 |
+
+榜单里的帖子和评论可以点回 2libra 对应页面,用户名可以点开对方主页(`https://2libra.com/user/{username}/about`)。
+
+开放 API 没有打赏 / 表态列表或聚合端点,只能按 `reason` 翻金币流水(每页固定 50 条,无 `limit` 参数,T+1 落库)。为了避免 Workers 子请求上限,`/api/auth/activity-stats` 一次只扫描 40 页(2000 笔),返回 `nextPage`;前端 `useActivityStats` 续拉后续分段,按「同 key 合并金额与笔数、重排」拼接榜单。聚合口径:
 
 - **构成**:`relate_comment` 非空或路径带 `commentId` / `#comment` 视为评论打赏;`/rss`、`/article`、`/blog` 前缀视为文章;其余 `/post`、`/topic` 视为帖子,推断不出的归入「其他」。
 - **落点**:按 `relate_path` 合并,同一帖子/评论多次打赏累加;标题优先 `relate_title`,评论附 `relate_comment` 摘录。
 - **对象**:优先 `reward_user`,缺失时退回 `from_user`,并排除当前登录用户自己;两者都没有时归入「未标注对象」。
-- **总额**:标题优先用个人常量 `tip_out_coins`(与徽章口径一致),流水未扫完或尚未同步时标注「本次统计最近 N 笔,覆盖约 X% 金额」;T+1 意味着今天及凌晨同步前的打赏不在流水里。
+- **表情**:流水里的 `emoji` 可能是 unicode 字符(`❤️` / `👍`)也可能是 `:code:` 短码(`:heart:` / `:link:`),按别名表统一归类成 `heart` / `link` / `other`;`other` 保留上游原值展示,识别不到目标表情时面板会明确提示而不是显示空列表。
+- **总额**:优先用个人常量(`tip_out_coins` / `heart_reaction_out` / `link_reaction_in`,与徽章口径一致),流水未扫完或尚未同步时标注「本次统计最近 N 笔,覆盖约 X% 金额 / 数量」;T+1 意味着今天及凌晨同步前的记录不在流水里。
+
+**多页合并**:榜单只在每段内排好序,真正的前 N 必须跨段合并后再排。因此 Worker 每段每个榜单返回前 300 条(而不是展示用的前 10 条),前端合并时只做「同 key 累加」不做截断,渲染时才取前 5 —— 若合并阶段截断到前 10,同一对象分散在多段时每段都进不了前 10、合计却可能是第一,会被静默丢掉。续拉上限为 60 段(12 万笔),覆盖上万条记录的账号;到顶仍未扫完时标记 `truncated` 并在面板上说明覆盖范围,`nextPage` 不前进时也会主动停下避免死循环。中途某一段失败(例如上游限流)时保留已扫描的部分并同样标注覆盖比例,只有第一段就失败才整块报错——权限与登录态问题因此不会被部分数据掩盖。
 
 面板只在打开该徽章详情时按需拉取,内存缓存 5 分钟;未登录展示登录入口,缺少 `read:economy` 时引导「授权查看」,401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。
 

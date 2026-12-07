@@ -6,7 +6,7 @@ import { AuthProvider } from '@/features/auth/AuthContext'
 import type { OAuthUser } from '@/features/auth/types'
 import BadgeDexPage from './BadgeDexPage'
 import { resetEarnedBadgesCache } from './useEarnedBadges'
-import { resetRewardStatsCache } from './useRewardStats'
+import { resetActivityStatsCache } from './useActivityStats'
 import { resetUserProgressCache } from './useUserProgress'
 
 const testUser: OAuthUser = {
@@ -26,6 +26,68 @@ let userProgressMetrics: unknown = [
   { key: 'top_floor_count', label: '前排评论数', value: 101 },
   { key: 'tip_out_coins', label: '累计打赏金币数', value: 5000 },
 ]
+
+/** 互动流水分段：打赏与表情共用同一端点，按 type 返回不同口径的样例。 */
+function activityChunk(url: string): Record<string, unknown> {
+  const type = new URL(url, 'https://app').searchParams.get('type')
+  if (type === 'reaction-out' || type === 'reaction-in') {
+    return {
+      username: 'jimmy',
+      type,
+      page: 1,
+      nextPage: null,
+      totalPages: 1,
+      totalCount: 8,
+      scannedCount: 6,
+      scannedCoins: 12,
+      firstAt: '2026-02-01T00:00:00.000Z',
+      lastAt: '2026-11-01T00:00:00.000Z',
+      byKind: [{ kind: 'post', count: 6, coins: 12 }],
+      byEmoji: [
+        { kind: type === 'reaction-in' ? 'link' : 'heart', emoji: null, count: 6 },
+      ],
+      topRecipients: [{ id: 'u5', username: 'erin', avatarUrl: null, count: 6, coins: 12 }],
+      topTargets: [
+        {
+          path: '/post/dev/warm',
+          title: '表态最多的帖子',
+          excerpt: null,
+          kind: 'post',
+          count: 6,
+          coins: 12,
+        },
+      ],
+    }
+  }
+  return {
+    username: 'jimmy',
+    type: 'reward',
+    page: 1,
+    nextPage: null,
+    totalPages: 1,
+    totalCount: 3,
+    scannedCount: 3,
+    scannedCoins: 120,
+    firstAt: '2026-01-01T00:00:00.000Z',
+    lastAt: '2026-11-01T00:00:00.000Z',
+    byKind: [
+      { kind: 'post', count: 2, coins: 100 },
+      { kind: 'comment', count: 1, coins: 20 },
+    ],
+    byEmoji: [],
+    topRecipients: [{ id: 'u2', username: 'alice', avatarUrl: null, count: 2, coins: 100 }],
+    topTargets: [
+      {
+        path: '/post/dev/abc',
+        title: '打赏最多的帖子',
+        excerpt: null,
+        kind: 'post',
+        count: 2,
+        coins: 100,
+      },
+    ],
+  }
+}
 
 const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -49,37 +111,8 @@ const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
     }
     return Promise.resolve(Response.json({ username: 'jimmy', metrics: userProgressMetrics }))
   }
-  if (url.includes('/api/auth/reward-stats')) {
-    return Promise.resolve(
-      Response.json({
-        username: 'jimmy',
-        page: 1,
-        nextPage: null,
-        totalPages: 1,
-        totalCount: 3,
-        scannedCount: 3,
-        scannedCoins: 120,
-        firstAt: '2026-01-01T00:00:00.000Z',
-        lastAt: '2026-11-01T00:00:00.000Z',
-        byKind: [
-          { kind: 'post', count: 2, coins: 100 },
-          { kind: 'comment', count: 1, coins: 20 },
-        ],
-        topRecipients: [
-          { id: 'u2', username: 'alice', avatarUrl: null, count: 2, coins: 100 },
-        ],
-        topTargets: [
-          {
-            path: '/post/dev/abc',
-            title: '打赏最多的帖子',
-            excerpt: null,
-            kind: 'post',
-            count: 2,
-            coins: 100,
-          },
-        ],
-      }),
-    )
+  if (url.includes('/api/auth/activity-stats')) {
+    return Promise.resolve(Response.json(activityChunk(url)))
   }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
 })
@@ -98,7 +131,7 @@ beforeEach(() => {
   ]
   resetEarnedBadgesCache()
   resetUserProgressCache()
-  resetRewardStatsCache()
+  resetActivityStatsCache()
 })
 
 afterEach(() => {
@@ -494,8 +527,43 @@ describe('BadgeDexPage', () => {
     expect(dialog.getByText('@alice')).toBeInTheDocument()
     expect(dialog.getByText(/2 笔 · 100 金币/)).toBeInTheDocument()
     expect(
-      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/reward-stats')),
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/activity-stats')),
     ).toHaveLength(1)
+  })
+
+  it('温暖的人详情展示送出 ❤️ 的去向，并按 reaction-out 请求流水', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=warm_hearted')
+
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('❤️ 送给了谁')).toBeInTheDocument()
+    expect(await dialog.findByText('送给最多的人')).toBeInTheDocument()
+    expect(dialog.getByText('@erin')).toBeInTheDocument()
+
+    const calls = fetchMock.mock.calls
+      .map(([input]) => String(input))
+      .filter((url) => url.includes('/api/auth/activity-stats'))
+    expect(calls).toHaveLength(1)
+    const params = new URL(calls[0], 'https://app').searchParams
+    expect(params.get('type')).toBe('reaction-out')
+    expect(params.get('emoji')).toBe('heart')
+  })
+
+  it('观点不错详情展示收到 👍 的来源，并按 reaction-in 请求流水', async () => {
+    sessionUser = testUser
+    renderPage('/badges?badge=good_point')
+
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('👍 是谁给的')).toBeInTheDocument()
+    expect(await dialog.findByText('谁给的最多')).toBeInTheDocument()
+
+    const calls = fetchMock.mock.calls
+      .map(([input]) => String(input))
+      .filter((url) => url.includes('/api/auth/activity-stats'))
+    expect(calls).toHaveLength(1)
+    const params = new URL(calls[0], 'https://app').searchParams
+    expect(params.get('type')).toBe('reaction-in')
+    expect(params.get('emoji')).toBe('link')
   })
 
   it('其他徽章详情不请求打赏流水', async () => {
@@ -506,7 +574,7 @@ describe('BadgeDexPage', () => {
     await waitFor(() => expect(dialog.getByText('获取条件')).toBeInTheDocument())
     expect(dialog.queryByText('打赏去向')).not.toBeInTheDocument()
     expect(
-      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/reward-stats')),
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/activity-stats')),
     ).toHaveLength(0)
   })
 })

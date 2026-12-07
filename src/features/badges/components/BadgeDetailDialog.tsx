@@ -17,6 +17,8 @@ import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
 import { LevelChip } from './LevelChip'
 import { RewardBreakdown } from './RewardBreakdown'
+import { ReactionBreakdown } from './ReactionBreakdown'
+import { REACTION_TOTAL_KEY } from '../reactionConfig'
 import type { BadgeProgress } from '../progressRules'
 
 interface BadgeDetailDialogProps {
@@ -78,6 +80,16 @@ export function BadgeDetailDialog({
   }, [])
 
   const copyState = copyResult && copyResult.id === badgeId ? copyResult.state : 'idle'
+
+  // 互动明细面板：打赏看支出，温暖的人看送出的 ❤️，观点不错看收到的 👍
+  const reactionBadgeId =
+    badge !== undefined && (badge.id === 'warm_hearted' || badge.id === 'good_point')
+      ? badge.id
+      : null
+  const clauseValue = (key: string): number | null =>
+    progress?.status === 'measured'
+      ? (progress.clauses.find((clause) => clause.key === key)?.value ?? null)
+      : null
 
   if (!badge) {
     return (
@@ -155,12 +167,13 @@ export function BadgeDetailDialog({
           )}
 
           {badge.id === 'open_handed' && (
-            <RewardBreakdown
-              tipOutCoins={
-                progress?.status === 'measured'
-                  ? (progress.clauses.find((clause) => clause.key === 'tip_out_coins')?.value ?? null)
-                  : null
-              }
+            <RewardBreakdown tipOutCoins={clauseValue('tip_out_coins')} />
+          )}
+
+          {reactionBadgeId !== null && (
+            <ReactionBreakdown
+              badgeId={reactionBadgeId}
+              total={clauseValue(REACTION_TOTAL_KEY[reactionBadgeId])}
             />
           )}
 

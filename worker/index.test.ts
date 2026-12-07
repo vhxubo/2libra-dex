@@ -709,4 +709,89 @@ describe('GET /api/auth/reward-stats', () => {
     )
     expect((await openTokens(data?.tokens ?? '', authEnv.AUTH_SESSION_KEY))?.refresh_token).toBe('rt-2')
   })
+
+  it('type/emoji 参数非法时返回 400，不请求上游', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const badType = await worker.fetch(
+      await sessionRequest('/api/auth/activity-stats?type=reaction', token),
+      authEnv,
+    )
+    expect(badType.status).toBe(400)
+
+    const badEmoji = await worker.fetch(
+      await sessionRequest('/api/auth/activity-stats?type=reaction-out&emoji=heart_eyes', token),
+      authEnv,
+    )
+    expect(badEmoji.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('activity-stats 按 type 选 reason，并把表情筛选透传给聚合', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL): Promise<Response> => {
+        expect(String(input)).toBe(
+          'https://2libra.com/api/v1/me/coins/transactions?reason=send_reaction&page=1',
+        )
+        return Response.json({
+          c: 0,
+          d: {
+            items: [
+              {
+                id: 'tx-1',
+                amount: -2,
+                reason: 'send_reaction',
+                relate_title: '帖子 A',
+                relate_path: '/post/dev/abc',
+                relate_comment: null,
+                emoji: '❤️',
+                created_at: '2026-11-11T02:14:33.000Z',
+                reward_user: { id: 'u2', username: 'alice', avatar_url: null },
+                from_user: null,
+              },
+              {
+                id: 'tx-2',
+                amount: -2,
+                reason: 'send_reaction',
+                relate_title: '帖子 B',
+                relate_path: '/post/dev/def',
+                relate_comment: null,
+                emoji: '👍',
+                created_at: '2026-11-12T02:14:33.000Z',
+                reward_user: { id: 'u3', username: 'bob', avatar_url: null },
+                from_user: null,
+              },
+            ],
+            total: 2,
+            page: 1,
+            limit: 50,
+            total_pages: 1,
+          },
+        })
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const token = await sealedSession()
+
+    const res = await worker.fetch(
+      await sessionRequest('/api/auth/activity-stats?type=reaction-out&emoji=heart', token),
+      authEnv,
+    )
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      username: 'jimmy',
+      type: 'reaction_out',
+      totalCount: 2,
+      scannedCount: 1,
+      scannedCoins: 2,
+      byEmoji: [
+        { kind: 'heart', emoji: null, count: 1 },
+        { kind: 'link', emoji: null, count: 1 },
+      ],
+      topRecipients: [{ username: 'alice', count: 1 }],
+    })
+  })
 })
