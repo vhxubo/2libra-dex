@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""从 T2 Desktop 的 collect 文件更新本项目的徽章与潘多拉数据源。
+"""更新本项目的徽章与潘多拉数据源。
 
 用法：
     python update_data.py
     python update_data.py --badges <equipped_badges.json> --pandora <pandora_events.json>
 
-徽章：采集文件里已有的 code 不覆盖（本项目数据字段更全）；只追加新 code，并把
+徽章：输入文件里已有的 code 不覆盖（本项目数据字段更全）；只追加新 code，并把
 meta.updatedAt 更新为运行当天。
 
-潘多拉：采集文件只带 event_code / event_title / expire_at，缺少 pandora.json 需要的
+潘多拉：输入文件只带 event_code / event_title / expire_at，缺少 pandora.json 需要的
 rarity / tier_code / created_at / rolled_value。缺失字段按以下规则推断：
   1. event_name / rarity / tier_code 优先取社区去重表与现有 pandora.json 的已知映射；
   2. 金币数额、费用、百分比、任务奖励从 event_title 中解析，按区间映射到稀有度；
@@ -16,8 +16,8 @@ rarity / tier_code / created_at / rolled_value。缺失字段按以下规则推�
      关键输出 300/600/900、邀请 500/1500/3000）；
   3. created_at 用 expire_at 减 24 小时（潘多拉事件默认生效 24 小时）；
   4. pending / expired / 空 event_code 记录跳过，未知 event_code 也跳过并告警；
-  5. 合并后按事件效果去重（与前端 dedupeEvents 同口径）：代码/名称/文本/数值相同即视为
-     同一事件，稀有度与 tier_code 不参与去重，仅保留最新一条（旧记录的稀有度随之淘汰），
+  5. 合并后按事件效果去重（与前端 dedupeEvents 同口径）：代码/名称/文本相同即视为
+     同一事件，数值、稀有度与 tier_code 不参与去重，仅保留最新一条（旧记录的稀有度随之淘汰），
      时间从新到旧写回。
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def update_badges(src: Path) -> None:
         code = badge.get("code")
         if not code or code in by_id:
             continue
-        # 新徽章只能从采集文件里拿到这些字段；level/rate 缺失时用缺省值，
+        # 新徽章只能从输入文件里拿到这些字段；level/rate 缺失时用缺省值，
         # 等 top/*.html 快照齐全后由 extract_badges.py 覆盖为正式数据。
         by_id[code] = {
             "id": code,
@@ -205,13 +205,12 @@ def map_event(record: dict) -> dict | None:
 
 
 def content_key(event: dict) -> tuple:
-    """事件效果键：稀有度与 tier_code 不参与，效果相同仅稀有度不同的记录按新旧去重。"""
+    """事件效果键：数值、稀有度与 tier_code 不参与，效果相同仅数值/稀有度不同的记录按新旧去重。"""
     payload = event["payload"]
     return (
         payload["event_code"],
         payload["event_name"],
         payload["event_title"],
-        payload["rolled_value"],
     )
 
 

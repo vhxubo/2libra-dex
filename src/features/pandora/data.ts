@@ -15,7 +15,7 @@ interface RawPandoraEvent {
   created_at: string
 }
 
-/** 单一数据源：根目录 pandora.json（采集自潘多拉事件通知接口），构建时导入。 */
+/** 单一数据源：根目录 pandora.json，构建时导入。 */
 const rawEvents = (raw as { meta: { eventCount: number }; events: RawPandoraEvent[] }).events
 
 function toEvent(raw: RawPandoraEvent): PandoraEvent {

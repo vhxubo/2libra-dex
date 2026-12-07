@@ -34,13 +34,24 @@ describe('dedupeEvents', () => {
     expect(result[0].id).toBe('newest')
   })
 
-  it('任一内容字段不同即视为不同事件', () => {
+  it('代码/名称/文本任一不同即视为不同事件', () => {
     const result = dedupeEvents([
       base,
-      { ...base, id: 'other-value', rolledValue: 20 },
+      { ...base, id: 'other-code', eventCode: 'comment_min_length_v2' },
+      { ...base, id: 'other-name', eventName: '多说多写 v2' },
       { ...base, id: 'other-title', eventTitle: '评论回复只能输入 20 个字以上。' },
     ])
-    expect(result).toHaveLength(3)
+    expect(result).toHaveLength(4)
+  })
+
+  it('数值不同但文本相同视为同一事件，保留最新一条', () => {
+    const result = dedupeEvents([
+      base,
+      { ...base, id: 'older-null-value', rolledValue: null, createdAt: '2026-10-10T00:33:00.012Z' },
+      { ...base, id: 'older-other-value', rolledValue: 20, createdAt: '2026-10-08T00:25:00.057Z' },
+    ])
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe('newest')
   })
 
   it('效果相同仅稀有度/tier 不同时保留最新的那条', () => {

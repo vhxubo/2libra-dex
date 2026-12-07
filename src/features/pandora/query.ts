@@ -112,14 +112,9 @@ export function matchesQuery(event: PandoraEvent, rawQuery: string): boolean {
   return normalizeQuery(rawQuery).every((keyword) => haystack.includes(keyword))
 }
 
-/** 事件效果键：代码、名称、文本与数值；稀有度与 tier_code 不参与，视为同一事件的不同版本。 */
+/** 事件效果键：代码、名称与文本；数值、稀有度与 tier_code 不参与，视为同一事件的不同版本。 */
 function eventContentKey(event: PandoraEvent): string {
-  return JSON.stringify([
-    event.eventCode,
-    event.eventName,
-    event.eventTitle,
-    event.rolledValue,
-  ])
+  return JSON.stringify([event.eventCode, event.eventName, event.eventTitle])
 }
 
 /** 效果相同的事件只保留一条（取传入顺序的首条，即最新一条，稀有度/tier 随最新记录更新）；不修改原数组。 */

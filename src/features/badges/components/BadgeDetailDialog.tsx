@@ -89,7 +89,7 @@ export function BadgeDetailDialog({
           <div className="flex flex-col items-center gap-3 px-8 py-10 text-center">
             <CircleAlert className="size-10 text-muted-foreground" aria-hidden />
             <p className="text-sm leading-relaxed text-muted-foreground">
-              链接中的徽章 ID「{badgeId}」不在已采集的数据中，
+              链接中的徽章 ID「{badgeId}」不在图鉴数据中，
               <br className="hidden sm:block" />
               可能已失效或输入有误。
             </p>

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "eventCount": 203
+    "eventCount": 202
   },
   "events": [
     {
@@ -2422,19 +2422,6 @@
         "rolled_value": 171
       },
       "created_at": "2026-09-30T17:18:00.013Z"
-    },
-    {
-      "id": "9e6d3b57-194b-4d0f-8fa7-cf3a05c01eab",
-      "payload": {
-        "rarity": "purple",
-        "message": "金币池！：金币池命中时获得的金币增加 2 倍。",
-        "tier_code": "purple",
-        "event_code": "reward_pool_gain_multiple",
-        "event_name": "金币池！",
-        "event_title": "金币池命中时获得的金币增加 2 倍。",
-        "rolled_value": 2
-      },
-      "created_at": "2026-09-28T01:39:00.020Z"
     },
     {
       "id": "2be152f7-3077-4427-98c8-8aea5324f4c1",
