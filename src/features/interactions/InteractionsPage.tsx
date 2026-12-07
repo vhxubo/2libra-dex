@@ -1,5 +1,22 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { RefreshCw, ShieldQuestion } from 'lucide-react'
+import {
+  Activity,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CalendarDays,
+  ChevronRight,
+  Heart,
+  Info,
+  ListOrdered,
+  MessageSquare,
+  PieChart as PieChartIcon,
+  RefreshCw,
+  ShieldCheck,
+  ShieldQuestion,
+  Smile,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
 import {
@@ -18,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { useDirectionStats, type DirectionId, type DirectionSide } from './useDirectionStats'
 import { ledgerCutoff, metricValue, type DirectionSummary } from './directionSummary'
 import { KindPieChart } from './components/KindPieChart'
+import { Bar, RankEmptyState, RankNumber, RankingHeader } from './components/RankingCard'
 
 /** tab 顺序：打赏两个方向在前，表情两个方向在后。 */
 const ORDER: readonly DirectionId[] = ['tip_out', 'tip_in', 'reaction_out', 'reaction_in']
@@ -119,61 +137,91 @@ const CONFIG: Record<DirectionId, DirectionConfig> = {
   },
 }
 
-function Bar({ ratio, className = 'h-1.5 w-full' }: { ratio: number; className?: string }) {
-  const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)))
-  return (
-    <div className={`${className} overflow-hidden rounded-full bg-muted`}>
-      <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-    </div>
-  )
+const DIRECTION_ICONS: Record<DirectionId, LucideIcon> = {
+  tip_out: ArrowUpRight,
+  tip_in: ArrowDownLeft,
+  reaction_out: Smile,
+  reaction_in: Heart,
 }
 
-function StatCard({ side }: { side: DirectionSide }) {
+function StatCard({
+  side,
+  selected,
+  onSelect,
+}: {
+  side: DirectionSide
+  selected: boolean
+  onSelect: () => void
+}) {
   const config = CONFIG[side.id]
+  const Icon = DIRECTION_ICONS[side.id]
   const summary: DirectionSummary | null = side.summary
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
-      <h2 className="text-xs font-medium text-muted-foreground">{config.cardTitle}</h2>
+    <button
+      type="button"
+      aria-label={`查看${config.cardTitle}明细`}
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        'group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card p-4 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:p-5',
+        selected
+          ? 'border-primary/50 bg-accent/40 shadow-sm ring-1 ring-primary/10'
+          : 'border-border hover:border-primary/30 hover:bg-accent/20 hover:shadow-sm',
+      )}
+    >
+      <span className="flex w-full items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground sm:text-sm">{config.cardTitle}</span>
+        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-xl', selected ? 'bg-primary text-primary-foreground' : 'bg-accent text-accent-foreground')}>
+          <Icon className="size-4" aria-hidden />
+        </span>
+      </span>
       {summary === null ? (
         side.error === null ? (
-          <div className="mt-2 h-8 w-24 animate-pulse rounded bg-muted" />
+          <span className="mt-4 block h-9 w-24 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
         ) : (
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">统计失败，见下方明细。</p>
+          <span className="mt-4 text-xs leading-relaxed text-muted-foreground">统计失败，见下方明细。</span>
         )
       ) : (
         <>
-          <p
-            className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground sm:text-3xl"
+          <span
+            className="mt-3 flex flex-wrap items-baseline gap-x-1.5 text-2xl font-semibold tracking-tight tabular-nums text-foreground sm:text-3xl"
             data-testid={config.cardTestId}
           >
             {formatCoins(side.mode === 'coins' ? summary.coins : summary.count)}
-            <span className="ml-1.5 text-sm font-normal text-muted-foreground">{config.unit}</span>
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground">
+            <span className="text-xs font-normal text-muted-foreground">{config.unit}</span>
+          </span>
+          <span className="mt-2 text-xs leading-relaxed text-muted-foreground">
             {side.mode === 'coins'
               ? `${formatCoins(summary.count)} 笔 · 平均每笔 ${summary.average} 金币`
               : `流水合计 ${formatCoins(summary.coins)} 金币`}
-            {summary.range !== null && <span> · {summary.range}</span>}
-          </p>
+          </span>
+          {summary.range !== null && (
+            <span className="mt-2 flex items-start gap-1 text-[11px] leading-relaxed text-muted-foreground">
+              <CalendarDays className="mt-0.5 size-3 shrink-0" aria-hidden />
+              {summary.range}
+            </span>
+          )}
           {summary.count === 0 ? (
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              {config.emptyCard}
-            </p>
+            <span className="mt-1 text-xs leading-relaxed text-muted-foreground">{config.emptyCard}</span>
           ) : (
             summary.latestDate !== null && (
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              <span className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 最近一笔 {summary.latestDate}
-              </p>
+              </span>
             )
           )}
           {!summary.complete && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
+            <span className="mt-2 text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
               本次统计最近 {formatCoins(summary.scannedCount)} 笔流水，覆盖约 {summary.coverage}% 的记录。
-            </p>
+            </span>
           )}
         </>
       )}
-    </section>
+      <span className={cn('mt-auto flex w-full items-center justify-between gap-2 pt-4 text-[11px]', selected ? 'text-primary' : 'text-muted-foreground group-hover:text-primary')}>
+        {selected ? '正在查看' : '查看明细'}
+        <ChevronRight className="size-3.5" aria-hidden />
+      </span>
+    </button>
   )
 }
 
@@ -203,60 +251,71 @@ function TargetRanking({
   total: number
   metric: 'coins' | 'count'
 }) {
-  if (items.length === 0) return null
-  const max = metricValue(items[0], metric)
+  const max = items.length > 0 ? metricValue(items[0], metric) : 0
   return (
-    <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <span className="text-[11px] text-muted-foreground">{hint}</span>
-      </div>
-      <ol className="space-y-2.5">
-        {items.map((target, index) => (
-          <li key={`${target.path ?? target.title ?? 'unknown'}-${index}`} className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="w-4 shrink-0 text-right tabular-nums text-muted-foreground">
-                {index + 1}
-              </span>
-              <span className="shrink-0 rounded bg-secondary px-1 py-px text-[10px] leading-4 text-secondary-foreground">
-                {KIND_LABELS[target.kind]}
-              </span>
-              {target.path === null ? (
-                <span className="min-w-0 flex-1 truncate" title={targetHint(target)}>
-                  {targetLabel(target)}
-                </span>
-              ) : (
-                <a
-                  href={`https://2libra.com${target.path}`}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="min-w-0 flex-1 truncate hover:text-primary hover:underline"
-                  title={targetHint(target)}
-                >
-                  {targetLabel(target)}
-                </a>
-              )}
-              <span className="shrink-0 font-medium tabular-nums text-foreground">
-                {metric === 'coins'
-                  ? `${formatCoins(target.coins)} 金币`
-                  : `${formatCoins(target.count)} 个`}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 pl-6">
-              <Bar
-                ratio={metricValue(target, metric) / Math.max(1, max)}
-                className="h-1.5 min-w-0 flex-1"
-              />
-              <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                {metric === 'coins'
-                  ? `${formatCoins(target.count)} 笔 · ${formatPercent(target.coins, total)}%`
-                  : `${formatCoins(target.coins)} 金币 · ${formatPercent(target.count, total)}%`}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+      <RankingHeader title={title} hint={hint} count={items.length} icon={ListOrdered} />
+      {items.length === 0 ? (
+        <RankEmptyState icon={ListOrdered}>
+          流水未提供帖子或评论信息，暂无落点排名。
+        </RankEmptyState>
+      ) : (
+        <ol className="divide-y divide-border/70 px-4 sm:px-5">
+          {items.map((target, index) => (
+            <li key={`${target.path ?? target.title ?? 'unknown'}-${index}`} className="group flex gap-3 py-4">
+              <RankNumber index={index} />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex items-start justify-between gap-x-3">
+                  {target.path === null ? (
+                    <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-relaxed break-words [overflow-wrap:anywhere]" title={targetHint(target)}>
+                      {targetLabel(target)}
+                    </span>
+                  ) : (
+                    <a
+                      href={`https://2libra.com${target.path}`}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="line-clamp-2 min-w-0 flex-1 rounded-sm text-sm font-medium leading-relaxed break-words [overflow-wrap:anywhere] hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      title={targetHint(target)}
+                    >
+                      {targetLabel(target)}
+                    </a>
+                  )}
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                    {metric === 'coins'
+                      ? `${formatCoins(target.coins)} 金币`
+                      : `${formatCoins(target.count)} 个`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-secondary-foreground">
+                    {KIND_LABELS[target.kind]}
+                  </span>
+                  {target.title !== null && target.excerpt !== null && target.excerpt !== target.title && (
+                    <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground [overflow-wrap:anywhere]" title={target.excerpt}>
+                      {target.excerpt}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <Bar ratio={metricValue(target, metric) / Math.max(1, max)} className="h-1 min-w-12 flex-1" />
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {metric === 'coins'
+                      ? `${formatCoins(target.count)} 笔 · ${formatPercent(target.coins, total)}%`
+                      : `${formatCoins(target.coins)} 金币 · ${formatPercent(target.count, total)}%`}
+                  </span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {items.length > 0 && (
+        <p className="border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted-foreground sm:px-5">
+          共 {items.length} 个落点 · 标题可点开原文
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -264,7 +323,7 @@ function PersonAvatar({ person }: { person: ActivityPerson }) {
   const [failed, setFailed] = useState(false)
   if (person.avatarUrl === null || failed) {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-medium text-secondary-foreground">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-sm font-medium text-secondary-foreground">
         {(person.username ?? '?').slice(0, 1).toUpperCase()}
       </span>
     )
@@ -276,7 +335,7 @@ function PersonAvatar({ person }: { person: ActivityPerson }) {
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="size-5 shrink-0 rounded-full bg-muted object-cover"
+      className="size-9 shrink-0 rounded-full border border-border bg-muted object-cover"
     />
   )
 }
@@ -296,90 +355,102 @@ function PeopleRanking({
   emptyHint: string
   emptyLabel: string
 }) {
-  if (items.length === 0) {
-    return (
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <p className="text-xs leading-relaxed text-muted-foreground">{emptyHint}</p>
-      </div>
-    )
-  }
-  const max = metricValue(items[0], metric)
+  const max = items.length > 0 ? metricValue(items[0], metric) : 0
   return (
-    <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <span className="text-[11px] text-muted-foreground">{hint}</span>
-      </div>
-      <ol className="space-y-2">
-        {items.map((person, index) => (
-          <li key={`${person.id ?? person.username ?? 'unknown'}-${index}`} className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="w-4 shrink-0 text-right tabular-nums text-muted-foreground">
-                {index + 1}
-              </span>
-              <PersonAvatar person={person} />
-              {person.username === null ? (
-                <span className="min-w-0 flex-1 truncate text-muted-foreground">{emptyLabel}</span>
-              ) : (
-                <a
-                  href={profileUrl(person.username)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="min-w-0 flex-1 truncate hover:text-primary hover:underline"
-                  title={`在 2libra 查看 @${person.username}`}
-                >
-                  @{person.username}
-                </a>
-              )}
-              <span className="shrink-0 font-medium tabular-nums text-foreground">
-                {metric === 'coins'
-                  ? `${formatCoins(person.coins)} 金币`
-                  : `${formatCoins(person.count)} 个`}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 pl-6">
-              <Bar
-                ratio={metricValue(person, metric) / Math.max(1, max)}
-                className="h-1.5 min-w-0 flex-1"
-              />
-              <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                {metric === 'coins'
-                  ? `${formatCoins(person.count)} 笔`
-                  : `${formatCoins(person.coins)} 金币`}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+      <RankingHeader title={title} hint={hint} count={items.length} icon={Users} />
+      {items.length === 0 ? (
+        <RankEmptyState icon={Users}>{emptyHint}</RankEmptyState>
+      ) : (
+        <ol className="divide-y divide-border/70 px-4 sm:px-5">
+          {items.map((person, index) => (
+            <li key={`${person.id ?? person.username ?? 'unknown'}-${index}`} className="flex items-start gap-2.5 py-4 sm:gap-3">
+              <RankNumber index={index} />
+              <PersonAvatar key={person.avatarUrl} person={person} />
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  {person.username === null ? (
+                    <span className="min-w-0 truncate text-sm text-muted-foreground">{emptyLabel}</span>
+                  ) : (
+                    <a
+                      href={profileUrl(person.username)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="min-w-0 truncate rounded-sm text-sm font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      title={`在 2libra 查看 @${person.username}`}
+                    >
+                      @{person.username}
+                    </a>
+                  )}
+                  <span className="text-sm font-semibold tabular-nums text-foreground">
+                    {metric === 'coins'
+                      ? `${formatCoins(person.coins)} 金币`
+                      : `${formatCoins(person.count)} 个`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <Bar ratio={metricValue(person, metric) / Math.max(1, max)} className="h-1 min-w-12 flex-1" />
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {metric === 'coins'
+                      ? `${formatCoins(person.count)} 笔`
+                      : `${formatCoins(person.coins)} 金币`}
+                  </span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {items.length > 0 && (
+        <p className="border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted-foreground sm:px-5">
+          共 {items.length} 位 · 点击用户名打开主页
+        </p>
+      )}
+    </section>
   )
 }
 
-function Skeleton({ text, ratio }: { text: string; ratio: number | null }) {
+function Skeleton({ text, ratio, compact = false }: { text: string; ratio: number | null; compact?: boolean }) {
   return (
-    <div className="space-y-2" aria-live="polite">
-      <div className="h-24 animate-pulse rounded-xl bg-muted" />
-      <p className="text-xs text-muted-foreground">{text}</p>
-      {ratio !== null && <Bar ratio={ratio} />}
+    <div className="space-y-4" role="status" aria-live="polite">
+      <div aria-hidden="true" className={cn('grid gap-4', compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 lg:grid-cols-4')}>
+        {Array.from({ length: compact ? 2 : 4 }, (_, index) => (
+          <div key={index} className="space-y-4 rounded-2xl border border-border bg-card p-5">
+            <div className="h-4 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="h-8 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="h-3 w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-border bg-card px-4 py-3">
+        <p className="text-sm text-muted-foreground">{text}</p>
+        {ratio !== null && <Bar ratio={ratio} className="mt-3 h-1.5 w-full" />}
+      </div>
     </div>
   )
 }
 
 function NoticeCard({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4">
-      <div className="space-y-1 text-sm leading-relaxed text-muted-foreground">{children}</div>
-      <div className="mt-3 flex gap-2">{actions}</div>
+    <div className="flex flex-col items-center rounded-2xl border border-border bg-card px-6 py-12 text-center sm:py-16">
+      <span className="mb-5 flex size-14 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
+        <Activity className="size-7" aria-hidden />
+      </span>
+      <h2 className="mb-3 text-lg font-semibold">查看你的互动足迹</h2>
+      <div className="max-w-md space-y-2 text-sm leading-relaxed text-muted-foreground">{children}</div>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">{actions}</div>
     </div>
   )
 }
 
 function SideNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-xl border border-dashed border-border bg-muted/30 p-4 text-sm leading-relaxed text-muted-foreground">
-      {children}
-    </p>
+    <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <MessageSquare className="size-5" aria-hidden />
+      </span>
+      <p className="max-w-md text-sm leading-relaxed text-muted-foreground">{children}</p>
+    </div>
   )
 }
 
@@ -397,31 +468,43 @@ function DirectionPanel({ side }: { side: DirectionSide }) {
         </div>
       )
     }
-    return <Skeleton text={config.loading} ratio={null} />
+    return <Skeleton text={config.loading} ratio={null} compact />
   }
   if (side.summary.count === 0) return <SideNote>{config.empty}</SideNote>
 
   const total =
     side.mode === 'coins' ? (side.data?.scannedCoins ?? 0) : (side.data?.scannedCount ?? 0)
   const hasKind = config.kindTitle !== null
+  const kindItems = side.data?.byKind ?? []
   return (
     <div
       className={cn(
-        'grid grid-cols-1 gap-6',
+        'grid grid-cols-1 items-start gap-4 sm:gap-5',
         hasKind
-          ? 'md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]'
+          ? 'md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]'
           : 'lg:grid-cols-2',
       )}
     >
       {hasKind ? (
-        <KindPieChart
-          title={config.kindTitle ?? ''}
-          items={side.data?.byKind ?? []}
-          total={total}
-          metric={side.mode}
-          labels={config.kindLabels}
-          unit={config.kindUnit}
-        />
+        kindItems.length > 0 ? (
+          <KindPieChart
+            title={config.kindTitle ?? ''}
+            hint={`按${side.mode === 'coins' ? '金币' : '次数'}占比`}
+            icon={DIRECTION_ICONS[side.id]}
+            items={kindItems}
+            total={total}
+            metric={side.mode}
+            labels={config.kindLabels}
+            unit={config.kindUnit}
+          />
+        ) : (
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+            <RankingHeader title={config.kindTitle ?? ''} hint="按落点类型汇总" count={0} icon={PieChartIcon} />
+            <RankEmptyState icon={ListOrdered}>
+              流水未提供落点类型，暂无构成数据。
+            </RankEmptyState>
+          </section>
+        )
       ) : (
         <PeopleRanking
           title={config.peopleTitle ?? ''}
@@ -439,6 +522,36 @@ function DirectionPanel({ side }: { side: DirectionSide }) {
         total={total}
         metric={side.mode}
       />
+    </div>
+  )
+}
+
+/** 当前方向的上下文摘要：切 tab 后立刻知道在看哪份流水。 */
+function DirectionSummaryStrip({ side }: { side: DirectionSide }) {
+  const summary = side.summary
+  if (summary === null || summary.count === 0 || side.error !== null) return null
+  const config = CONFIG[side.id]
+  const Icon = DIRECTION_ICONS[side.id]
+  const primary = formatCoins(side.mode === 'coins' ? summary.coins : summary.count)
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-accent/30 px-3 py-2.5 text-xs sm:px-4">
+      <span className="flex items-center gap-1.5 font-semibold text-primary">
+        <Icon className="size-3.5" aria-hidden />
+        {config.cardTitle}
+      </span>
+      <span className="h-3 w-px bg-border" aria-hidden="true" />
+      <span className="tabular-nums text-muted-foreground">
+        合计 <b className="font-semibold text-foreground">{primary}</b> {config.unit}
+      </span>
+      <span className="tabular-nums text-muted-foreground">{formatCoins(summary.count)} 笔</span>
+      {summary.range !== null && (
+        <span className="tabular-nums text-muted-foreground">{summary.range}</span>
+      )}
+      {!summary.complete && (
+        <span className="tabular-nums text-amber-600 dark:text-amber-400">
+          覆盖约 {summary.coverage}%
+        </span>
+      )}
     </div>
   )
 }
@@ -469,46 +582,56 @@ function DirectionTabs({
   }
 
   return (
-    <div>
+    <section className="space-y-4" aria-labelledby="interaction-details-heading">
+      <div>
+        <h2 id="interaction-details-heading" className="scroll-mt-24 text-base font-semibold sm:scroll-mt-20">互动明细</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">选择互动方向，查看构成、来源与落点排名。</p>
+      </div>
       <div
         role="tablist"
         aria-label="互动方向"
-        className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-muted/60 p-1.5 sm:grid-cols-4"
       >
-        {ORDER.map((id, index) => (
-          <button
-            key={id}
-            ref={(element) => {
-              refs.current[index] = element
-            }}
-            type="button"
-            role="tab"
-            id={`tips-tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`tips-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => onChange(id)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
-            className={cn(
-              'rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-              tab === id
-                ? 'bg-card font-medium text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {CONFIG[id].tab}
-          </button>
-        ))}
+        {ORDER.map((id, index) => {
+          const Icon = DIRECTION_ICONS[id]
+          return (
+            <button
+              key={id}
+              ref={(element) => {
+                refs.current[index] = element
+              }}
+              type="button"
+              role="tab"
+              id={`tips-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`tips-panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => onChange(id)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+              className={cn(
+                'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:gap-2 sm:text-sm',
+                tab === id
+                  ? 'bg-card font-semibold text-primary shadow-sm ring-1 ring-primary/15'
+                  : 'text-muted-foreground hover:bg-card/60 hover:text-foreground',
+              )}
+            >
+              <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden />
+              <span>{CONFIG[id].tab}</span>
+            </button>
+          )
+        })}
       </div>
       <div
         role="tabpanel"
         id={`tips-panel-${tab}`}
         aria-labelledby={`tips-tab-${tab}`}
-        className="mt-4"
+        tabIndex={0}
+        className="min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
+        <DirectionSummaryStrip side={sides[tab]} />
         <DirectionPanel side={sides[tab]} />
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -522,6 +645,13 @@ export default function InteractionsPage() {
     void login({ economy: true }).catch(() => {})
   }
 
+  /** 概览卡是快捷入口：切方向后把明细区滚到视口（sticky 头部由 scroll-mt 让位）。 */
+  const showDetails = (id: DirectionId) => {
+    setTab(id)
+    const heading = document.getElementById('interaction-details-heading')
+    heading?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }
+
   const needsEconomy = error?.status === 403 && error.code === 'insufficient_scope'
   const needsLogin = status !== 'authenticated' || error?.status === 401
   const waiting = sides.tip_out.summary === null && sides.tip_in.summary === null
@@ -533,7 +663,7 @@ export default function InteractionsPage() {
     body = (
       <NoticeCard
         actions={
-          <Button variant="outline" size="sm" disabled={!loginAvailable} onClick={startLogin}>
+          <Button disabled={!loginAvailable} onClick={startLogin}>
             {loginAvailable ? '登录查看' : '登录暂未开放'}
           </Button>
         }
@@ -578,48 +708,88 @@ export default function InteractionsPage() {
     )
   } else {
     body = (
-      <div className="space-y-8">
-        <div>
+      <div className="space-y-7 sm:space-y-8">
+        <section aria-labelledby="interaction-overview-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="interaction-overview-heading" className="text-base font-semibold">互动概览</h2>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <CalendarDays className="size-3.5" aria-hidden />
+              数据截至 {cutoff}
+              <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium">T+1</span>
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {ORDER.map((id) => (
-              <StatCard key={id} side={sides[id]} />
+              <StatCard key={id} side={sides[id]} selected={tab === id} onSelect={() => showDetails(id)} />
             ))}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-            数据截至 {cutoff}（金币流水 T+1，今天及尚未同步的互动不计入）
-          </p>
-        </div>
+        </section>
 
         <DirectionTabs tab={tab} onChange={setTab} sides={sides} />
 
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          金币流水为 T+1 口径，今天及尚未同步的互动不计入，最新数据到前一天（{cutoff}）。
-          打赏支出与送出的表情只记录落点（帖子或评论），不包含对方；收到的打赏与收到的表情带对方，
-          可直接点开对方主页。同一帖子或评论的多次互动会合并，数据按账号缓存，当天只统计一次，
-          需要更新时点「刷新」。
-        </p>
+        <details className="group rounded-xl border border-border bg-card">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <Info className="size-4 shrink-0" aria-hidden />
+            数据口径与统计说明
+            <ChevronRight className="ml-auto size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+          </summary>
+          <div className="grid gap-4 border-t border-border p-4 text-xs leading-relaxed text-muted-foreground sm:grid-cols-3 sm:p-5">
+            <div>
+              <h3 className="mb-1.5 flex items-center gap-1.5 font-medium text-foreground">
+                <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden />
+                同步时间
+              </h3>
+              <p>金币流水为 T+1 口径，今天及尚未同步的互动不计入，最新数据到前一天（{cutoff}）。</p>
+            </div>
+            <div>
+              <h3 className="mb-1.5 flex items-center gap-1.5 font-medium text-foreground">
+                <Users className="size-3.5 text-muted-foreground" aria-hidden />
+                来源与落点
+              </h3>
+              <p>打赏支出与送出的表情只记录落点（帖子或评论），不包含对方；收到的打赏与收到的表情带对方，可直接点开对方主页。</p>
+            </div>
+            <div>
+              <h3 className="mb-1.5 flex items-center gap-1.5 font-medium text-foreground">
+                <RefreshCw className="size-3.5 text-muted-foreground" aria-hidden />
+                合并与缓存
+              </h3>
+              <p>同一帖子或评论的多次互动会合并，数据按账号缓存，当天只统计一次，需要更新时点「刷新」。</p>
+            </div>
+          </div>
+        </details>
       </div>
     )
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">互动统计</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            统计打赏与表情互动的去向、来源和排名，数据来自金币流水，最新只到前一天。
-          </p>
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
+        <div className="flex items-start gap-3 sm:gap-4">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-primary/15 bg-accent text-accent-foreground sm:size-12">
+            <Activity className="size-5 sm:size-6" aria-hidden />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">互动统计</h1>
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground">
+                <ShieldCheck className="size-3" aria-hidden />
+                只读统计
+              </span>
+            </div>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              看见每一次互动：打赏与表情的去向、来源和排名。
+            </p>
+          </div>
         </div>
         {status === 'authenticated' && !waiting && error === null && (
           <Button
             variant="outline"
             size="sm"
-            className="h-8 gap-1"
+            className="ml-auto h-9 gap-2 rounded-lg"
             onClick={refresh}
             disabled={loading}
           >
-            <RefreshCw className={loading ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden />
+            <RefreshCw className={cn('size-3.5', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden />
             刷新
           </Button>
         )}
