@@ -17,7 +17,6 @@ interface RawItemOptions {
   path?: string | null
   comment?: string | null
   emoji?: string | null
-  user?: { id?: string; username?: string; avatar_url?: string | null } | null
   from?: { id?: string; username?: string } | null
   createdAt?: string
 }
@@ -32,14 +31,6 @@ function item(options: RawItemOptions) {
     relate_comment: options.comment ?? null,
     emoji: options.emoji ?? null,
     created_at: options.createdAt ?? '2026-11-11T02:14:33.000Z',
-    reward_user:
-      options.user === undefined || options.user === null
-        ? null
-        : {
-            id: options.user.id ?? 'u',
-            username: options.user.username ?? 'someone',
-            avatar_url: options.user.avatar_url ?? null,
-          },
     from_user: options.from ?? null,
   }
 }
@@ -111,20 +102,19 @@ describe('classifyReactionEmoji', () => {
 })
 
 describe('fetchActivityStatsChunk', () => {
-  it('打赏聚合：金额、去向构成、消耗最多的地方与打赏最多的人', async () => {
+  it('打赏聚合：金额、去向构成与消耗最多的地方', async () => {
     const items = [
-      item({ amount: -60, title: '帖子 A', path: '/post/dev/abc', user: { id: 'u1', username: 'alice' } }),
+      item({ amount: -60, title: '帖子 A', path: '/post/dev/abc' }),
       item({
         amount: -20,
         title: '帖子 A',
         path: '/post/dev/abc?commentId=c1',
         comment: '说得好',
-        user: { id: 'u2', username: 'bob' },
       }),
-      item({ amount: -100, title: '帖子 B', path: '/post/dev/def', user: { id: 'u1', username: 'alice' } }),
-      item({ amount: -50, title: '文章 C', path: '/rss/feed/1', user: { id: 'u3', username: 'carol' } }),
+      item({ amount: -100, title: '帖子 B', path: '/post/dev/def' }),
+      item({ amount: -50, title: '文章 C', path: '/rss/feed/1' }),
       // 以下都不算打赏
-      item({ amount: 20, title: '收入', path: '/post/dev/abc', user: { id: 'u1', username: 'alice' } }),
+      item({ amount: 20, title: '收入', path: '/post/dev/abc' }),
       item({ amount: 0, title: '零金额', path: '/post/dev/abc' }),
       item({ amount: -30, reason: 'post', title: '发帖扣费', path: '/post/dev/abc' }),
     ]
@@ -155,8 +145,8 @@ describe('fetchActivityStatsChunk', () => {
     ])
     // 打赏没有表情维度
     expect(stats.byEmoji).toEqual([])
-    expect(stats.topRecipients[0]).toMatchObject({ id: 'u1', username: 'alice', count: 2, coins: 160 })
-    expect(stats.topRecipients.map((person) => person.username)).toEqual(['alice', 'carol', 'bob'])
+    // 流水只记录落点，没有被打赏人，因此不生成人物榜单
+    expect(stats.topRecipients).toEqual([])
     expect(stats.topTargets[0]).toMatchObject({ title: '帖子 B', coins: 100, count: 1 })
     expect(stats.topTargets.map((target) => target.path)).toEqual([
       '/post/dev/def',
@@ -167,7 +157,7 @@ describe('fetchActivityStatsChunk', () => {
     expect(stats.firstAt).toBe('2026-11-11T02:14:33.000Z')
   })
 
-  it('发出的表情：只统计 ❤️，但表情构成保留全部类型', async () => {
+  it('发出的表情：只统计 ❤️，byEmoji 仍保留全部类型供识别失败时提示', async () => {
     const items = [
       item({
         amount: -2,
@@ -175,7 +165,6 @@ describe('fetchActivityStatsChunk', () => {
         emoji: '❤️',
         title: '帖子 A',
         path: '/post/dev/abc',
-        user: { id: 'u1', username: 'alice' },
       }),
       item({
         amount: -2,
@@ -183,7 +172,6 @@ describe('fetchActivityStatsChunk', () => {
         emoji: ':heart:',
         title: '帖子 B',
         path: '/post/dev/def',
-        user: { id: 'u1', username: 'alice' },
       }),
       item({
         amount: -2,
@@ -191,7 +179,6 @@ describe('fetchActivityStatsChunk', () => {
         emoji: '👍',
         title: '帖子 C',
         path: '/post/dev/ghi',
-        user: { id: 'u2', username: 'bob' },
       }),
       // 打赏流水不应混进来
       item({ amount: -100, title: '帖子 D', path: '/post/dev/xyz' }),
@@ -216,10 +203,8 @@ describe('fetchActivityStatsChunk', () => {
       { kind: 'heart', emoji: null, count: 2 },
       { kind: 'link', emoji: null, count: 1 },
     ])
-    // 只有 alice 收到 ❤️，bob 的 👍 不计入「给谁的多」
-    expect(stats.topRecipients).toEqual([
-      { id: 'u1', username: 'alice', avatarUrl: null, count: 2, coins: 4 },
-    ])
+    // 发出的表情同样只有落点，没有对手方
+    expect(stats.topRecipients).toEqual([])
     expect(stats.topTargets.map((target) => target.path)).toEqual(['/post/dev/abc', '/post/dev/def'])
     expect(stats.byKind).toEqual([{ kind: 'post', count: 2, coins: 4 }])
   })
@@ -232,7 +217,6 @@ describe('fetchActivityStatsChunk', () => {
         emoji: '👍',
         title: '我的帖子',
         path: '/post/dev/abc',
-        user: { id: 'self', username: 'jimmy' },
         from: { id: 'u9', username: 'dave' },
       }),
       item({
@@ -241,7 +225,6 @@ describe('fetchActivityStatsChunk', () => {
         emoji: '👍',
         title: '我的帖子',
         path: '/post/dev/abc',
-        user: { id: 'self', username: 'jimmy' },
         from: { id: 'u8', username: 'erin' },
       }),
     ]
@@ -302,12 +285,11 @@ describe('fetchActivityStatsChunk', () => {
     expect(stats.totalCount).toBe(5000)
   })
 
-  it('reward_user 缺失时退回 from_user，但不会把用户自己算成互动对象', async () => {
+  it('打赏流水即使带了 from_user 也不生成人物榜单', async () => {
     const items = [
       item({ amount: -10, path: '/post/a', from: { id: 'self', username: 'jimmy' } }),
       item({ amount: -20, path: '/post/b', from: { id: 'u9', username: 'dave' } }),
-      // 万一 reward_user 下发的是自己，也归入未标注，而不是把自己排到榜首
-      item({ amount: -5, path: '/post/c', user: { id: 'self', username: 'jimmy' } }),
+      item({ amount: -5, path: '/post/c' }),
     ]
     vi.stubGlobal(
       'fetch',
@@ -319,22 +301,8 @@ describe('fetchActivityStatsChunk', () => {
     })
 
     expect(stats.scannedCount).toBe(3)
-    expect(stats.topRecipients).toEqual([
-      {
-        id: 'u9',
-        username: 'dave',
-        avatarUrl: null,
-        count: 1,
-        coins: 20,
-      },
-      {
-        id: null,
-        username: null,
-        avatarUrl: null,
-        count: 2,
-        coins: 15,
-      },
-    ])
+    // 打赏支出没有被打赏人字段，不能拿 from_user 硬凑
+    expect(stats.topRecipients).toEqual([])
   })
 
   it('非站内路径不生成外链，超长评论摘录截断', async () => {
@@ -363,7 +331,6 @@ describe('fetchActivityStatsChunk', () => {
       item({
         amount: -1,
         path: `/post/dev/${index}`,
-        user: { id: `u${index}`, username: `user${index}` },
       }),
     )
     vi.stubGlobal(
@@ -375,7 +342,7 @@ describe('fetchActivityStatsChunk', () => {
 
     expect(stats.scannedCount).toBe(CHUNK_LIST_LIMIT + 50)
     expect(stats.topTargets).toHaveLength(CHUNK_LIST_LIMIT)
-    expect(stats.topRecipients).toHaveLength(CHUNK_LIST_LIMIT)
+    expect(stats.topRecipients).toEqual([])
   })
 
   it('401 / 403 insufficient_scope / 限流分别抛出可区分的错误', async () => {

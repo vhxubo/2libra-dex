@@ -615,7 +615,6 @@ describe('GET /api/auth/reward-stats', () => {
                 relate_path: '/post/dev/abc',
                 relate_comment: null,
                 created_at: '2026-11-11T02:14:33.000Z',
-                reward_user: { id: 'u2', username: 'alice', avatar_url: null },
                 from_user: null,
               },
             ],
@@ -642,7 +641,7 @@ describe('GET /api/auth/reward-stats', () => {
       totalCount: 1,
       scannedCount: 1,
       scannedCoins: 80,
-      topRecipients: [{ username: 'alice', coins: 80, count: 1 }],
+      topRecipients: [],
     })
   })
 
@@ -748,7 +747,6 @@ describe('GET /api/auth/reward-stats', () => {
                 relate_comment: null,
                 emoji: '❤️',
                 created_at: '2026-11-11T02:14:33.000Z',
-                reward_user: { id: 'u2', username: 'alice', avatar_url: null },
                 from_user: null,
               },
               {
@@ -760,7 +758,6 @@ describe('GET /api/auth/reward-stats', () => {
                 relate_comment: null,
                 emoji: '👍',
                 created_at: '2026-11-12T02:14:33.000Z',
-                reward_user: { id: 'u3', username: 'bob', avatar_url: null },
                 from_user: null,
               },
             ],
@@ -791,7 +788,7 @@ describe('GET /api/auth/reward-stats', () => {
         { kind: 'heart', emoji: null, count: 1 },
         { kind: 'link', emoji: null, count: 1 },
       ],
-      topRecipients: [{ username: 'alice', count: 1 }],
+      topRecipients: [],
     })
   })
 })

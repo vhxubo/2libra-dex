@@ -1,4 +1,4 @@
-import type { ActivityTargetKind, ReactionKind } from '../useActivityStats'
+import type { ActivityTargetKind } from '../useActivityStats'
 
 export const numberFormat = new Intl.NumberFormat('zh-CN')
 
@@ -15,13 +15,6 @@ export const KIND_BREAKDOWN_LABELS: Record<ActivityTargetKind, string> = {
   comment: '评论打赏',
   rss_article: '文章打赏',
   other: '其他打赏',
-}
-
-/** 表情构成里的固定说法；other 用上游原值兜底。 */
-export const EMOJI_LABELS: Record<ReactionKind, string> = {
-  heart: '❤️',
-  link: '👍',
-  other: '其他表情',
 }
 
 /** 详情里展示的榜单项数；接口每段返回 300 条，跨段合并后仍有足够余量。 */

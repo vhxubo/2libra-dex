@@ -112,16 +112,16 @@ function statsCalls(): URL[] {
 }
 
 describe('ReactionBreakdown', () => {
-  it('温暖的人：展示累计送出 ❤️、表情构成、去向与送给最多的人', async () => {
+  it('温暖的人：展示累计送出 ❤️、去向与送出最多的地方', async () => {
     renderPanel('warm_hearted', 240)
 
     expect(await screen.findByTestId('reaction-total')).toHaveTextContent('240')
     expect(screen.getByText(/5 个 · 平均每个 2 金币/)).toBeInTheDocument()
     expect(screen.getByText(/2025-06 至 2026-12/)).toBeInTheDocument()
 
-    expect(screen.getByText('表情构成')).toBeInTheDocument()
-    expect(screen.getByText('❤️')).toBeInTheDocument()
-    expect(screen.getByText('5 个')).toBeInTheDocument()
+    // 只统计 ❤️：同一段流水里的 👍 不进入统计，也不展示「表情构成」
+    expect(screen.queryByText('表情构成')).not.toBeInTheDocument()
+    expect(screen.queryByText('👍')).not.toBeInTheDocument()
 
     expect(screen.getByText('去向构成')).toBeInTheDocument()
     expect(screen.getByText(/4 个 · 8 金币/)).toBeInTheDocument()
@@ -132,12 +132,9 @@ describe('ReactionBreakdown', () => {
       'https://2libra.com/post/dev/abc',
     )
 
-    expect(screen.getByText('送给最多的人')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '@alice' })).toHaveAttribute(
-      'href',
-      'https://2libra.com/user/alice/about',
-    )
-    expect(screen.getByRole('link', { name: '@bob' })).toBeInTheDocument()
+    // 发出的表情只有落点，没有对手方，不展示人物榜单
+    expect(screen.queryByText('送给最多的人')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '@alice' })).not.toBeInTheDocument()
 
     expect(screen.getByText(/send_reaction/)).toBeInTheDocument()
     expect(statsCalls()[0].searchParams.get('type')).toBe('reaction-out')
@@ -177,6 +174,7 @@ describe('ReactionBreakdown', () => {
       if (page === 1) {
         return Response.json(
           chunk({
+            type: 'reaction_in',
             page: 1,
             nextPage: 41,
             totalCount: 6000,
@@ -185,19 +183,20 @@ describe('ReactionBreakdown', () => {
               { id: 'u2', username: 'alice', avatarUrl: null, count: 10, coins: 20 },
               { id: 'u9', username: 'zed', avatarUrl: null, count: 8, coins: 16 },
             ],
-            byEmoji: [{ kind: 'heart', emoji: null, count: 2000 }],
+            byEmoji: [{ kind: 'link', emoji: null, count: 2000 }],
           }),
         )
       }
       if (page === 41) {
         return Response.json(
           chunk({
+            type: 'reaction_in',
             page: 41,
             nextPage: 81,
             totalCount: 6000,
             scannedCount: 2000,
             topRecipients: [{ id: 'u2', username: 'alice', avatarUrl: null, count: 20, coins: 40 }],
-            byEmoji: [{ kind: 'heart', emoji: null, count: 2000 }],
+            byEmoji: [{ kind: 'link', emoji: null, count: 2000 }],
           }),
         )
       }
@@ -208,14 +207,14 @@ describe('ReactionBreakdown', () => {
           totalCount: 6000,
           scannedCount: 2000,
           topRecipients: [{ id: 'u2', username: 'alice', avatarUrl: null, count: 30, coins: 60 }],
-          byEmoji: [{ kind: 'heart', emoji: null, count: 2000 }],
+          byEmoji: [{ kind: 'link', emoji: null, count: 2000 }],
         }),
       )
     }
 
-    renderPanel('warm_hearted', 6000)
+    renderPanel('good_point', 6000)
 
-    const panel = await screen.findByRole('region', { name: /❤️ 送给了谁/ })
+    const panel = await screen.findByRole('region', { name: /👍 是谁给的/ })
     await waitFor(() => expect(within(panel).getByTestId('reaction-total')).toHaveTextContent('6,000'))
 
     // 三段各 10 / 20 / 30 个，合并后 60 个，仍排在第一位
@@ -244,7 +243,7 @@ describe('ReactionBreakdown', () => {
 
     renderPanel('warm_hearted', 10000)
 
-    const panel = await screen.findByRole('region', { name: /❤️ 送给了谁/ })
+    const panel = await screen.findByRole('region', { name: /❤️ 送到了哪/ })
     await waitFor(() => expect(within(panel).getByTestId('reaction-total')).toHaveTextContent('10,000'))
     expect(within(panel).getByText(/10,000 个 · 平均每个 1 金币/)).toBeInTheDocument()
     expect(statsCalls()).toHaveLength(5)
@@ -266,7 +265,7 @@ describe('ReactionBreakdown', () => {
 
     renderPanel('warm_hearted', 200000)
 
-    const panel = await screen.findByRole('region', { name: /❤️ 送给了谁/ })
+    const panel = await screen.findByRole('region', { name: /❤️ 送到了哪/ })
     await waitFor(
       () => expect(within(panel).getByText(/本次统计最近 120,000 个，覆盖约 60% 数量/)).toBeInTheDocument(),
       { timeout: 10000 },
@@ -314,7 +313,7 @@ describe('ReactionBreakdown', () => {
 
     renderPanel('warm_hearted', 6000)
 
-    const panel = await screen.findByRole('region', { name: /❤️ 送给了谁/ })
+    const panel = await screen.findByRole('region', { name: /❤️ 送到了哪/ })
     expect(await within(panel).findByTestId('reaction-total')).toHaveTextContent('6,000')
     expect(within(panel).getByText(/本次统计最近 2,000 个，覆盖约 33% 数量/)).toBeInTheDocument()
     expect(within(panel).queryByText(/接口调用过于频繁/)).not.toBeInTheDocument()
@@ -324,7 +323,7 @@ describe('ReactionBreakdown', () => {
     sessionUser = null
     renderPanel('warm_hearted')
 
-    expect(await screen.findByText(/登录后可以看清每一个 ❤️ 送给了谁/)).toBeInTheDocument()
+    expect(await screen.findByText(/登录后可以看清每一个 ❤️ 送到了哪/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录查看' })).toBeInTheDocument()
     expect(statsCalls()).toHaveLength(0)
   })

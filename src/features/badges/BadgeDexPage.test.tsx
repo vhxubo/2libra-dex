@@ -46,7 +46,10 @@ function activityChunk(url: string): Record<string, unknown> {
       byEmoji: [
         { kind: type === 'reaction-in' ? 'link' : 'heart', emoji: null, count: 6 },
       ],
-      topRecipients: [{ id: 'u5', username: 'erin', avatarUrl: null, count: 6, coins: 12 }],
+      topRecipients:
+        type === 'reaction-in'
+          ? [{ id: 'u5', username: 'erin', avatarUrl: null, count: 6, coins: 12 }]
+          : [],
       topTargets: [
         {
           path: '/post/dev/warm',
@@ -75,7 +78,7 @@ function activityChunk(url: string): Record<string, unknown> {
       { kind: 'comment', count: 1, coins: 20 },
     ],
     byEmoji: [],
-    topRecipients: [{ id: 'u2', username: 'alice', avatarUrl: null, count: 2, coins: 100 }],
+    topRecipients: [],
     topTargets: [
       {
         path: '/post/dev/abc',
@@ -517,14 +520,14 @@ describe('BadgeDexPage', () => {
     expect(screen.queryByTestId('earned-error')).not.toBeInTheDocument()
   })
 
-  it('慷慨解囊详情展示打赏去向与打赏最多的人', async () => {
+  it('慷慨解囊详情展示打赏去向与消耗最多的地方', async () => {
     sessionUser = testUser
     renderPage('/badges?badge=open_handed')
 
     const dialog = within(await screen.findByRole('dialog'))
     expect(await dialog.findByText('打赏去向')).toBeInTheDocument()
     expect(await dialog.findByText('打赏最多的帖子')).toBeInTheDocument()
-    expect(dialog.getByText('@alice')).toBeInTheDocument()
+    expect(dialog.queryByText('打赏最多的人')).not.toBeInTheDocument()
     expect(dialog.getByText(/2 笔 · 100 金币/)).toBeInTheDocument()
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/auth/activity-stats')),
@@ -536,9 +539,9 @@ describe('BadgeDexPage', () => {
     renderPage('/badges?badge=warm_hearted')
 
     const dialog = within(await screen.findByRole('dialog'))
-    expect(await dialog.findByText('❤️ 送给了谁')).toBeInTheDocument()
-    expect(await dialog.findByText('送给最多的人')).toBeInTheDocument()
-    expect(dialog.getByText('@erin')).toBeInTheDocument()
+    expect(await dialog.findByText('❤️ 送到了哪')).toBeInTheDocument()
+    expect(dialog.queryByText('送给最多的人')).not.toBeInTheDocument()
+    expect(dialog.queryByText('@erin')).not.toBeInTheDocument()
 
     const calls = fetchMock.mock.calls
       .map(([input]) => String(input))

@@ -30,7 +30,7 @@ export interface ActivityKindSummary {
   coins: number
 }
 
-/** 表情构成；heart / link 用固定文案展示，other 保留上游原值。 */
+/** 表情构成；heart / link 归并成固定类型，other 保留上游原值（仅用于识别失败时的提示）。 */
 export interface ActivityEmojiSummary {
   kind: ReactionKind
   emoji: string | null
@@ -75,7 +75,7 @@ export interface ActivityStatsChunk {
   firstAt: string | null
   lastAt: string | null
   byKind: ActivityKindSummary[]
-  /** 本段扫到的全部表情构成（不受表情筛选影响）。 */
+  /** 本段扫到的全部表情构成（不受表情筛选影响），只用于「识别不出目标表情」的提示。 */
   byEmoji: ActivityEmojiSummary[]
   topRecipients: ActivityPerson[]
   topTargets: ActivityTarget[]
@@ -127,7 +127,6 @@ interface RawTransaction {
   relate_comment?: unknown
   emoji?: unknown
   created_at?: unknown
-  reward_user?: unknown
   from_user?: unknown
 }
 
@@ -322,7 +321,8 @@ export function accumulateActivity(
   const coins = Math.abs(amount)
   accumulator.scannedAll += 1
 
-  // 表情构成统计不受筛选影响：面板要能展示「一共发了多少种表情」
+  // 表情构成不受筛选影响：面板只统计目标表情（❤️ / 👍），这份明细用于
+  // 「扫到了表态流水但识别不出目标表情」时给出提示。
   if (type !== 'reward') {
     const emoji = asString(item.emoji)
     const kind = classifyReactionEmoji(emoji)
@@ -349,26 +349,27 @@ export function accumulateActivity(
   kindEntry.coins += coins
   accumulator.kinds.set(kind, kindEntry)
 
-  // reward_user 是互动落点的用户；万一下发的是「自己」，宁可归入未标注也不要把自己算成对象。
-  let person = readUser(item.reward_user)
-  if (person !== null && sameUser(person, self)) person = null
-  if (person === null) {
-    const from = readUser(item.from_user)
-    if (from !== null && !sameUser(from, self)) person = from
-  }
-  const personKey = person === null ? '__unknown__' : (person.id ?? person.username ?? '__unknown__')
-  const personEntry = accumulator.people.get(personKey)
-  if (personEntry === undefined) {
-    accumulator.people.set(personKey, {
-      id: person?.id ?? null,
-      username: person?.username ?? null,
-      avatarUrl: person?.avatarUrl ?? null,
-      count: 1,
-      coins,
-    })
-  } else {
-    personEntry.count += 1
-    personEntry.coins += coins
+  // 只有「收到」类流水带对手方：`get_reaction` 的 from_user 是给表情的人。
+  // 打赏与发出表情只记落点（帖子或评论），流水里没有被打赏 / 被表态的人，
+  // 硬凑只会得到一条「未标注对象」，所以拿不到人就不建条目，由前端整块隐藏。
+  if (type === 'reaction_in') {
+    const person = readUser(item.from_user)
+    const personKey = person === null ? null : (person.id ?? person.username)
+    if (person !== null && personKey !== null && !sameUser(person, self)) {
+      const personEntry = accumulator.people.get(personKey)
+      if (personEntry === undefined) {
+        accumulator.people.set(personKey, {
+          id: person.id,
+          username: person.username,
+          avatarUrl: person.avatarUrl,
+          count: 1,
+          coins,
+        })
+      } else {
+        personEntry.count += 1
+        personEntry.coins += coins
+      }
+    }
   }
 
   const targetKey = path ?? (title === null ? '__unknown__' : `title:${title}`)
@@ -498,7 +499,7 @@ export interface ActivityStatsOptions {
   emoji?: ReactionKind | null
   /** 本段起始页码，从 1 开始。 */
   page?: number
-  /** 用于把「自己」从互动对象里排除（兜底使用 from_user 时避免把自己算进去）。 */
+  /** 用于把「自己」从互动对象里排除（`get_reaction` 的 from_user 理论上不会是自己）。 */
   self?: SelfIdentity
 }
 

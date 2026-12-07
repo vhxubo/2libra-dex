@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { createUserCache } from './userDataCache'
 
 /** 与 Worker 的 ActivityType 对齐：打赏支出、发出表情、收到表情。 */
 export type ActivityType = 'reward' | 'reaction_out' | 'reaction_in'
@@ -49,6 +50,11 @@ export interface ActivityStats {
   complete: boolean
   /** 因单次加载上限而提前结束时为 true，界面需要说明覆盖范围。 */
   truncated: boolean
+  /**
+   * 中途某段请求失败、只拿到部分结果时为 true。
+   * 这类结果仍会展示，但不算「当天已完成」，下次打开会重新扫一遍。
+   */
+  interrupted: boolean
   firstAt: string | null
   lastAt: string | null
   byKind: ActivityKindSummary[]
@@ -80,19 +86,137 @@ export interface ActivityStatsFailure {
   code: string | null
 }
 
-/** 缓存可用时长：流水本身是 T+1 口径，5 分钟内不重复回源。 */
-const CACHE_TTL_MS = 5 * 60 * 1000
+/**
+ * 缓存与账号绑定、按自然日失效：同一账号当天成功拉取过一次，之后打开面板不再回源。
+ * 流水本身是 T+1 口径，一天一次足够；7 天是「旧数据还能不能拿来垫底展示」的兜底上限。
+ */
+const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 /**
  * 最多续拉的段数。一段 40 页 = 2000 笔，60 段可覆盖 12 万笔，
  * 足够应付上万条记录的账号；到顶时标记 truncated，界面说明覆盖范围。
  */
 const MAX_CHUNKS = 60
 
-const cache = new Map<string, { data: ActivityStats; fetchedAt: number }>()
+interface Progress {
+  scanned: number
+  total: number
+}
 
-/** 测试专用：清空模块级缓存。 */
+/** 本地自然日标识：跨零点即失效，而不是「距上次拉取满 24 小时」。 */
+function localDayOf(timestamp: number): string {
+  const date = new Date(timestamp)
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
+}
+
+function isSameLocalDay(a: number, b: number): boolean {
+  return localDayOf(a) === localDayOf(b)
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === 'string'
+}
+
+function isCountEntry(value: unknown): boolean {
+  return isRecord(value) && isFiniteNumber(value.count) && isFiniteNumber(value.coins)
+}
+
+/** 取出带 count/coins 的条目，供更细的字段校验继续读取。 */
+function countEntry(value: unknown): Record<string, unknown> | null {
+  return isCountEntry(value) ? (value as Record<string, unknown>) : null
+}
+
+function isKindEntry(value: unknown): boolean {
+  const entry = countEntry(value)
+  return entry !== null && typeof entry.kind === 'string'
+}
+
+function isEmojiEntry(value: unknown): boolean {
+  const entry = countEntry(value)
+  return entry !== null && typeof entry.kind === 'string' && isNullableString(entry.emoji)
+}
+
+function isPersonEntry(value: unknown): boolean {
+  const entry = countEntry(value)
+  return (
+    entry !== null &&
+    isNullableString(entry.id) &&
+    isNullableString(entry.username) &&
+    isNullableString(entry.avatarUrl)
+  )
+}
+
+function isTargetEntry(value: unknown): boolean {
+  const entry = countEntry(value)
+  return (
+    entry !== null &&
+    isNullableString(entry.path) &&
+    isNullableString(entry.title) &&
+    isNullableString(entry.excerpt) &&
+    typeof entry.kind === 'string'
+  )
+}
+
+/** localStorage 可能被别的标签页或旧版本写坏，读出来重新校验，不合格直接丢弃。 */
+function normalizeStats(value: unknown): ActivityStats | null {
+  if (!isRecord(value)) return null
+  const valid =
+    isFiniteNumber(value.totalCount) &&
+    isFiniteNumber(value.scannedCount) &&
+    isFiniteNumber(value.scannedAll) &&
+    isFiniteNumber(value.scannedCoins) &&
+    typeof value.complete === 'boolean' &&
+    typeof value.truncated === 'boolean' &&
+    typeof value.interrupted === 'boolean' &&
+    isNullableString(value.firstAt) &&
+    isNullableString(value.lastAt) &&
+    Array.isArray(value.byKind) &&
+    value.byKind.every(isKindEntry) &&
+    Array.isArray(value.byEmoji) &&
+    value.byEmoji.every(isEmojiEntry) &&
+    Array.isArray(value.topRecipients) &&
+    value.topRecipients.every(isPersonEntry) &&
+    Array.isArray(value.topTargets) &&
+    value.topTargets.every(isTargetEntry)
+  return valid ? (value as unknown as ActivityStats) : null
+}
+
+const cache = createUserCache<ActivityStats>({
+  storagePrefix: '2libra:activity-stats',
+  maxAgeMs: CACHE_MAX_AGE_MS,
+  // 当天拉过且不是「中途失败的部分结果」才算新鲜，不再回源
+  isFresh: (record, now) => isSameLocalDay(record.fetchedAt, now) && !record.data.interrupted,
+  validate: normalizeStats,
+})
+
+/** 正在统计的进度按 key 广播：请求可能比弹窗活得久，重新打开也能接上进度。 */
+const progressByKey = new Map<string, Progress>()
+const progressListeners = new Map<string, Set<(progress: Progress | null) => void>>()
+
+function publishProgress(key: string, progress: Progress | null): void {
+  if (progress === null) progressByKey.delete(key)
+  else progressByKey.set(key, progress)
+  progressListeners.get(key)?.forEach((listener) => listener(progress))
+}
+
+function subscribeProgress(key: string, listener: (progress: Progress | null) => void): () => void {
+  const listeners = progressListeners.get(key) ?? new Set<(progress: Progress | null) => void>()
+  listeners.add(listener)
+  progressListeners.set(key, listeners)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) progressListeners.delete(key)
+  }
+}
+
+/** 测试专用：清空模块级缓存、进度与在途请求。 */
 export function resetActivityStatsCache(): void {
   cache.clear()
+  progressByKey.clear()
+  progressListeners.clear()
 }
 
 const TYPE_PARAM: Readonly<Record<ActivityType, string>> = {
@@ -134,9 +258,8 @@ async function fetchChunk(
   type: ActivityType,
   emoji: ReactionKind | null,
   page: number,
-  signal: AbortSignal,
 ): Promise<ActivityStatsChunk> {
-  const response = await fetch(chunkUrl(type, page, emoji), { signal, cache: 'no-store' })
+  const response = await fetch(chunkUrl(type, page, emoji), { cache: 'no-store' })
   const body = (await response.json().catch(() => null)) as
     | (Record<string, unknown> & { message?: unknown; code?: unknown })
     | null
@@ -252,6 +375,7 @@ function mergeChunk(type: ActivityType, current: ActivityStats, chunk: ActivityS
     scannedCoins: current.scannedCoins + chunk.scannedCoins,
     complete: false,
     truncated: false,
+    interrupted: false,
     firstAt: earlier(current.firstAt, chunk.firstAt),
     lastAt: later(current.lastAt, chunk.lastAt),
     byKind: mergeKinds(type, current.byKind, chunk.byKind),
@@ -280,6 +404,7 @@ function emptyStats(): ActivityStats {
     scannedCoins: 0,
     complete: false,
     truncated: false,
+    interrupted: false,
     firstAt: null,
     lastAt: null,
     byKind: [],
@@ -292,19 +417,19 @@ function emptyStats(): ActivityStats {
 async function loadAll(
   type: ActivityType,
   emoji: ReactionKind | null,
-  signal: AbortSignal,
-  onProgress: (progress: { scanned: number; total: number }) => void,
+  onProgress: (progress: Progress) => void,
 ): Promise<ActivityStats> {
   let page = 1
   let stats = emptyStats()
   for (let index = 0; index < MAX_CHUNKS; index += 1) {
     let chunk: ActivityStatsChunk
     try {
-      chunk = await fetchChunk(type, emoji, page, signal)
+      chunk = await fetchChunk(type, emoji, page)
     } catch (error) {
       // 已经扫到一部分时，宁可给出「部分结果 + 覆盖说明」也不要整块失败；
       // 第一段就失败说明是权限或上游问题，照常抛出交给错误态处理。
-      if (stats.scannedAll > 0) return { ...stats, truncated: true }
+      // 标记 interrupted：这份结果可以展示，但不当作「当天已完成」缓存，下次打开会重扫。
+      if (stats.scannedAll > 0) return { ...stats, truncated: true, interrupted: true }
       throw error
     }
     stats = mergeChunk(type, stats, chunk)
@@ -314,10 +439,25 @@ async function loadAll(
     })
     if (chunk.nextPage === null) return { ...stats, complete: true }
     // nextPage 必须前进，否则说明上游分页字段异常，直接停下避免无限请求
-    if (chunk.nextPage <= page) return stats
+    if (chunk.nextPage <= page) return { ...stats, truncated: true }
     page = chunk.nextPage
   }
+  // 到顶：账号流水确实超过 12 万笔，重扫也只会得到同样的结果，按「当天已完成」缓存
   return { ...stats, truncated: true }
+}
+
+/**
+ * 拉取一整份互动明细。请求不跟随弹窗卸载而中断：
+ * 结果要落进当天缓存，中途放弃会让下次打开重新扫一遍，与「一天一次」相悖。
+ */
+function fetchStats(
+  key: string,
+  type: ActivityType,
+  emoji: ReactionKind | null,
+): Promise<ActivityStats> {
+  return loadAll(type, emoji, (progress) => publishProgress(key, progress)).finally(() =>
+    publishProgress(key, null),
+  )
 }
 
 function toFailure(error: unknown): ActivityStatsFailure {
@@ -336,18 +476,19 @@ export interface ActivityStatsState {
   loading: boolean
   error: ActivityStatsFailure | null
   /** 多段续拉时的进度；未在加载或只有一段时为 null。 */
-  progress: { scanned: number; total: number } | null
+  progress: Progress | null
   refresh: () => void
 }
 
+/** 缓存 key：账号 + 类型 + 表情，三者任一不同都算另一份数据。 */
 function cacheKeyOf(username: string, type: ActivityType, emoji: ReactionKind | null): string {
-  return `${username}|${type}|${emoji ?? ''}`
+  return `${username}:${type}:${emoji ?? '-'}`
 }
 
 /**
  * 登录后按需拉取互动明细（打赏去向 / 发出的表情 / 收到的表情）。
- * 结果按「用户 + 类型 + 表情」在内存缓存 5 分钟；分段落盘由 Worker 完成，
- * 这里负责续拉与跨段合并。
+ * 结果按「账号 + 类型 + 表情」在内存 + localStorage 缓存，当天命中即不再回源，
+ * 跨标签页共享；分段落盘由 Worker 完成，这里负责续拉与跨段合并。
  */
 export function useActivityStats(
   enabled: boolean,
@@ -358,55 +499,70 @@ export function useActivityStats(
   const username = user?.username ?? null
   const key = username === null ? null : cacheKeyOf(username, type, emoji)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
-  const [progress, setProgress] = useState<{ scanned: number; total: number } | null>(null)
-  const [nonce, setNonce] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const request = useCallback(
+    (mode: 'background' | 'force'): Promise<Outcome> | null => {
+      if (key === null) return null
+      return cache
+        .load(key, mode, 0, () => fetchStats(key, type, emoji))
+        .then((record): Outcome => ({ key, data: record.data, error: null }))
+        .catch((error: unknown): Outcome => ({ key, data: null, error: toFailure(error) }))
+    },
+    [key, type, emoji],
+  )
+
+  // 进度订阅独立于请求：请求可能由上一次挂载发起，重新打开时照样能看到进度
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      key === null ? () => {} : subscribeProgress(key, onStoreChange),
+    [key],
+  )
+  const getProgress = useCallback(
+    () => (key === null ? null : (progressByKey.get(key) ?? null)),
+    [key],
+  )
+  const progress = useSyncExternalStore(subscribe, getProgress)
 
   useEffect(() => {
-    if (!enabled || status !== 'authenticated' || username === null || key === null) return
+    if (!enabled || status !== 'authenticated' || key === null) return
     let cancelled = false
-    const cached = cache.get(key)
-    if (cached !== undefined && Date.now() - cached.fetchedAt <= CACHE_TTL_MS) {
+    // 先展示已有缓存（可能是前几天的），再按自然日校验：当天已拉过则不再回源
+    const cached = cache.read(key)
+    if (cached !== null) {
       queueMicrotask(() => {
-        if (!cancelled) {
-          setOutcome({ key, data: cached.data, error: null })
-          setProgress(null)
-        }
+        if (!cancelled) setOutcome({ key, data: cached.data, error: null })
       })
-      return () => {
-        cancelled = true
-      }
     }
-    const controller = new AbortController()
-    void loadAll(type, emoji, controller.signal, (next) => {
-      if (!cancelled) setProgress(next)
+    void request('background')?.then((next) => {
+      if (cancelled) return
+      // 有旧数据时后台失败静默保留，不打断浏览
+      if (next.data === null && cached !== null) return
+      setOutcome(next)
     })
-      .then((data) => {
-        if (cancelled) return
-        cache.set(key, { data, fetchedAt: Date.now() })
-        setOutcome({ key, data, error: null })
-        setProgress(null)
-      })
-      .catch((error: unknown) => {
-        if (cancelled || controller.signal.aborted) return
-        setOutcome({ key, data: null, error: toFailure(error) })
-        setProgress(null)
-      })
     return () => {
       cancelled = true
-      controller.abort()
     }
-  }, [enabled, status, username, key, type, emoji, nonce])
+  }, [enabled, status, key, request])
 
   const refresh = useCallback(() => {
     if (key === null) return
-    cache.delete(key)
-    setOutcome(null)
-    setProgress(null)
-    setNonce((value) => value + 1)
-  }, [key])
+    setRefreshing(true)
+    const pending = request('force')
+    if (pending === null) {
+      setRefreshing(false)
+      return
+    }
+    void pending.then((next) => {
+      setOutcome((previous) =>
+        next.data === null && previous?.key === key && previous.data !== null ? previous : next,
+      )
+      setRefreshing(false)
+    })
+  }, [key, request])
 
   const active = enabled && key !== null && outcome?.key === key ? outcome : null
-  const loading = enabled && status === 'authenticated' && active === null
+  const loading = enabled && status === 'authenticated' && (active === null || refreshing)
 
   return {
     data: active?.data ?? null,

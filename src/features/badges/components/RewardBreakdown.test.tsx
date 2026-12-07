@@ -26,10 +26,7 @@ const sampleChunk = {
     { kind: 'post', count: 8, coins: 600 },
     { kind: 'comment', count: 4, coins: 220 },
   ],
-  topRecipients: [
-    { id: 'u2', username: 'alice', avatarUrl: null, count: 5, coins: 400 },
-    { id: 'u3', username: 'bob', avatarUrl: null, count: 3, coins: 260 },
-  ],
+  topRecipients: [],
   topTargets: [
     {
       path: '/post/dev/abc',
@@ -88,7 +85,7 @@ function renderPanel(tipOutCoins: number | null = 1000) {
 }
 
 describe('RewardBreakdown', () => {
-  it('展示累计打赏、去向构成、消耗最多的地方与打赏最多的人', async () => {
+  it('展示累计打赏、去向构成与消耗最多的地方', async () => {
     renderPanel(1000)
 
     expect(await screen.findByTestId('reward-total')).toHaveTextContent('1,000')
@@ -108,11 +105,11 @@ describe('RewardBreakdown', () => {
     )
     expect(screen.getByText('300')).toBeInTheDocument()
 
-    expect(screen.getByText('打赏最多的人')).toBeInTheDocument()
-    expect(screen.getByText('@alice')).toBeInTheDocument()
-    expect(screen.getByText('@bob')).toBeInTheDocument()
-    expect(screen.getByText('400')).toBeInTheDocument()
+    // 打赏流水没有被打赏人，不再展示人物榜单
+    expect(screen.queryByText('打赏最多的人')).not.toBeInTheDocument()
+    expect(screen.queryByText('@alice')).not.toBeInTheDocument()
 
+    expect(screen.getByText(/流水只记录打赏落点，不包含被打赏人/)).toBeInTheDocument()
     expect(screen.getByText(/T\+1 更新/)).toBeInTheDocument()
   })
 

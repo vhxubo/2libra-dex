@@ -1,7 +1,7 @@
 import { useActivityStats, type ActivityStats } from '../useActivityStats'
 import { REACTION_CONFIG, type ReactionBadgeId, type ReactionConfig } from '../reactionConfig'
 import { BreakdownSection } from './BreakdownSection'
-import { EmojiBreakdown, KindBreakdown, TopPeople, TopTargets } from './BreakdownParts'
+import { KindBreakdown, TopPeople, TopTargets } from './BreakdownParts'
 import { formatAverage, formatCoins, formatPercent, formatRange } from './breakdownFormat'
 
 function ReactionSummary({
@@ -53,7 +53,9 @@ function ReactionStatsBody({
   config: ReactionConfig
   total: number | null
 }) {
-  const emojiTotal = stats.byEmoji.reduce((sum, item) => sum + item.count, 0)
+  // 面板只统计徽章对应的那一种表情（❤️ / 👍），其他表情不计入，因此不做「表情构成」；
+  // 这里的总数只用于「扫到了流水但识别不出目标表情」的提示。
+  const scannedReactions = stats.byEmoji.reduce((sum, item) => sum + item.count, 0)
 
   if (stats.scannedCount === 0) {
     return (
@@ -61,9 +63,9 @@ function ReactionStatsBody({
         <p className="rounded-lg border border-dashed border-border bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
           {config.emptyHint}
         </p>
-        {emojiTotal > 0 && (
+        {scannedReactions > 0 && (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            本次扫描到 {formatCoins(emojiTotal)} 笔表态流水，但没有识别出目标表情，可能是站点更换了表情写法。
+            本次扫描到 {formatCoins(scannedReactions)} 笔表态流水，但没有识别出目标表情，可能是站点更换了表情写法。
           </p>
         )}
       </div>
@@ -73,7 +75,6 @@ function ReactionStatsBody({
   return (
     <div className="space-y-3">
       <ReactionSummary stats={stats} total={total} label={config.totalLabel} />
-      <EmojiBreakdown title="表情构成" items={stats.byEmoji} total={emojiTotal} />
       <KindBreakdown
         title={config.kindTitle}
         items={stats.byKind}
@@ -81,7 +82,9 @@ function ReactionStatsBody({
         unit="个"
       />
       <TopTargets title={config.targetTitle} items={stats.topTargets} mode="count" />
-      <TopPeople title={config.peopleTitle} items={stats.topRecipients} mode="count" />
+      {config.peopleTitle !== undefined && (
+        <TopPeople title={config.peopleTitle} items={stats.topRecipients} mode="count" />
+      )}
       <p className="text-[11px] leading-relaxed text-muted-foreground">{config.footnote}</p>
     </div>
   )
@@ -93,7 +96,7 @@ export interface ReactionBreakdownProps {
   total: number | null
 }
 
-/** 「温暖的人」「观点不错」详情里的表态明细：给了谁 / 谁给的。 */
+/** 「温暖的人」「观点不错」详情里的表态明细：❤️ 送到了哪 / 👍 是谁给的。 */
 export function ReactionBreakdown({ badgeId, total }: ReactionBreakdownProps) {
   const config = REACTION_CONFIG[badgeId]
   const stats = useActivityStats(true, config.type, config.emoji)

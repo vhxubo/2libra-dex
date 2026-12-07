@@ -148,7 +148,7 @@ src/
     userDataCache.ts     # 个人数据缓存(内存 + localStorage)公共逻辑
     useEarnedBadges.ts   # 已获得徽章缓存、后台校验、定时刷新与手动刷新
     useUserProgress.ts   # 全量个人常量缓存、后台校验、定时刷新与手动刷新
-    useActivityStats.ts  # 互动流水分段续拉、跨段合并与内存缓存
+    useActivityStats.ts  # 互动流水按账号按天缓存、分段续拉与跨段合并
     reactionConfig.ts    # 温暖的人 / 观点不错的类型、表情与文案配置
     components/BreakdownSection.tsx # 互动面板外壳(登录态、授权、进度、重试)
     components/BreakdownParts.tsx   # 榜单 / 构成等展示件(用户名可点开主页)
@@ -221,7 +221,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | `/api/auth/session` | GET | 依据 cookie 返回当前用户；access_token 过期时提前刷新并轮换 cookie，授权链失效时清 cookie 并返回 401 |
 | `/api/auth/user-badges` | GET | 登录用户的已获得徽章 code 列表,代理 `GET /api/v1/users/:userName/badges`,无会话 401 |
 | `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
-| `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、表情构成、最多落点与最多对象,返回 `nextPage` 供前端续拉;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401 |
+| `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、最多落点(收到表情时还有最多对象),返回 `nextPage` 供前端续拉;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401 |
 | `/api/auth/reward-stats` | GET | 旧路径,等价于 `activity-stats?type=reward`,保留给缓存了旧版前端(含 PWA)的浏览器 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
@@ -243,23 +243,23 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 | 徽章 | 面板 | 流水 reason | 口径 |
 | --- | --- | --- | --- |
-| 慷慨解囊 | 打赏去向 | `send_reward` | 累计打赏金币、笔数、平均每笔与时间跨度,帖子 / 评论 / 文章构成,消耗最多的落点,打赏最多的人 |
-| 温暖的人 | ❤️ 送给了谁 | `send_reaction` | 只统计 ❤️:累计数量、表情构成、去向构成、送出最多的地方、送给最多的人 |
-| 观点不错 | 👍 是谁给的 | `get_reaction` | 只统计 👍:累计数量、表情构成、来源构成、收到最多的地方、谁给的最多 |
+| 慷慨解囊 | 打赏去向 | `send_reward` | 累计打赏金币、笔数、平均每笔与时间跨度,帖子 / 评论 / 文章构成,消耗最多的落点 |
+| 温暖的人 | ❤️ 送到了哪 | `send_reaction` | 只统计 ❤️:累计数量、去向构成、送出最多的地方 |
+| 观点不错 | 👍 是谁给的 | `get_reaction` | 只统计 👍:累计数量、来源构成、收到最多的地方、谁给的最多 |
 
-榜单里的帖子和评论可以点回 2libra 对应页面,用户名可以点开对方主页(`https://2libra.com/user/{username}/about`)。
+榜单里的帖子和评论可以点回 2libra 对应页面;只有「观点不错」(收到的表情)能拿到给表情的人,用户名可以点开对方主页(`https://2libra.com/user/{username}/about`)。
 
 开放 API 没有打赏 / 表态列表或聚合端点,只能按 `reason` 翻金币流水(每页固定 50 条,无 `limit` 参数,T+1 落库)。为了避免 Workers 子请求上限,`/api/auth/activity-stats` 一次只扫描 40 页(2000 笔),返回 `nextPage`;前端 `useActivityStats` 续拉后续分段,按「同 key 合并金额与笔数、重排」拼接榜单。聚合口径:
 
 - **构成**:`relate_comment` 非空或路径带 `commentId` / `#comment` 视为评论打赏;`/rss`、`/article`、`/blog` 前缀视为文章;其余 `/post`、`/topic` 视为帖子,推断不出的归入「其他」。
 - **落点**:按 `relate_path` 合并,同一帖子/评论多次打赏累加;标题优先 `relate_title`,评论附 `relate_comment` 摘录。
-- **对象**:优先 `reward_user`,缺失时退回 `from_user`,并排除当前登录用户自己;两者都没有时归入「未标注对象」。
-- **表情**:流水里的 `emoji` 可能是 unicode 字符(`❤️` / `👍`)也可能是 `:code:` 短码(`:heart:` / `:link:`),按别名表统一归类成 `heart` / `link` / `other`;`other` 保留上游原值展示,识别不到目标表情时面板会明确提示而不是显示空列表。
+- **对象**:只有「收到」类流水带对手方,`get_reaction` 的 `from_user` 即给表情的人,并排除当前登录用户自己。`send_reward` / `send_reaction` 只记录帖子或评论落点,流水里没有被打赏 / 被表态的人,因此这两块面板不展示人物榜单,也不会生成「未标注对象」占位。
+- **表情**:流水里的 `emoji` 可能是 unicode 字符(`❤️` / `👍`)也可能是 `:code:` 短码(`:heart:` / `:link:`),按别名表统一归类成 `heart` / `link` / `other`。面板只统计徽章对应的那一种表情(温暖的人只看 ❤️、观点不错只看收到的 👍),其他表情不进入任何统计,也不展示「表情构成」;扫到流水但一个目标表情都没识别出来时(可能是站点换了表情写法)面板会明确提示而不是显示空列表。
 - **总额**:优先用个人常量(`tip_out_coins` / `heart_reaction_out` / `link_reaction_in`,与徽章口径一致),流水未扫完或尚未同步时标注「本次统计最近 N 笔,覆盖约 X% 金额 / 数量」;T+1 意味着今天及凌晨同步前的记录不在流水里。
 
 **多页合并**:榜单只在每段内排好序,真正的前 N 必须跨段合并后再排。因此 Worker 每段每个榜单返回前 300 条(而不是展示用的前 10 条),前端合并时只做「同 key 累加」不做截断,渲染时才取前 5 —— 若合并阶段截断到前 10,同一对象分散在多段时每段都进不了前 10、合计却可能是第一,会被静默丢掉。续拉上限为 60 段(12 万笔),覆盖上万条记录的账号;到顶仍未扫完时标记 `truncated` 并在面板上说明覆盖范围,`nextPage` 不前进时也会主动停下避免死循环。中途某一段失败(例如上游限流)时保留已扫描的部分并同样标注覆盖比例,只有第一段就失败才整块报错——权限与登录态问题因此不会被部分数据掩盖。
 
-面板只在打开该徽章详情时按需拉取,内存缓存 5 分钟;未登录展示登录入口,缺少 `read:economy` 时引导「授权查看」,401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。
+面板只在打开该徽章详情时按需拉取,未登录展示登录入口,缺少 `read:economy` 时引导「授权查看」,401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。缓存策略见下方「互动明细的按天缓存」。
 
 ### 个人数据缓存与刷新
 
@@ -271,6 +271,18 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 - **手动刷新**:图鉴页「刷新获得状态」按钮同时强制刷新徽章与进展(带 `cache: no-store`),按钮的加载/失败态覆盖两项数据;页面上的「个人数据更新于」显示最近一次成功获取时间。
 
 两套数据只在图鉴页挂载时拉取,离开页面后不再有后台请求;重新进入即按上述策略复用缓存并校验。
+
+### 互动明细的按天缓存
+
+慷慨解囊、温暖的人、观点不错三块面板的数据量最大(一次要扫几百到上千页流水),缓存口径与上面两套不同:
+
+- **按账号 + 自然日**:键为 `2libra:activity-stats:{用户名}:{类型}:{表情}`(`reward:-` / `reaction_out:heart` / `reaction_in:link`),内存 + `localStorage` 双写。当天成功拉取过一次,之后再打开详情(包括刷新标签页、重开浏览器、切到另一个标签页)直接读缓存,不再请求 Worker。
+- **自然日失效**:跨零点即视为过期并重新拉取一次,而不是「距上次拉取满 24 小时」——流水是 T+1 口径,按天对齐才有意义。
+- **账号隔离**:key 带用户名,切换账号或退出登录后不会读到别人的数据;两个账号在同一天各拉一次,互不影响。
+- **旧数据垫底**:过期缓存仍先展示(最多保留 7 天),同时后台按天校验,成功后原地更新;后台失败静默保留旧数据,不弹错误。
+- **中途失败不冻结**:统计到一半某段失败时保留已扫描部分并标注覆盖比例,这类结果仍会展示,但不记为「当天已完成」,下次打开会重扫;因 12 万笔续拉上限结束的则照常按当天缓存,避免每次打开都重扫一遍。
+- **请求不跟随面板关闭而中断**:统计是分段续拉的,关掉弹窗后仍跑完并落盘,重新打开接上同一个请求(进行中的进度也会续上),避免「关一次就白扫一遍」。
+- **手动刷新**仍绕过缓存强制回源,并覆盖当天的缓存。
 
 会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)会在 `/api/auth/session` 或进展接口刷新并轮换 cookie(同一 isolate 内并发合并,上游 60 秒幂等兜底)。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。刷新令牌失效、旧会话无令牌快照或令牌密文解不开时,接口清除会话 cookie 并返回 401,图鉴页展示「重新登录」入口,不再出现「页面显示已登录但刷新拿到 401」的状态。本地联调详见「本地开发与部署」:`.dev.vars` 写入四个键(`OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OAUTH_REDIRECT_URI` / `AUTH_SESSION_KEY`,gitignore 已忽略),`pnpm build && pnpm dev:worker` 后可用 `wrangler dev` 的地址访问;`pnpm dev` 的 Vite 已把 `/api/auth` 代理到 `127.0.0.1:8787`。注意 redirect_uri 须与 2libra 注册值完全一致,完整授权回跳需在注册的域名下进行(本地仅适合调试 API 与界面)。
 

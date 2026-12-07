@@ -1,13 +1,11 @@
 import { useState } from 'react'
 import type {
-  ActivityEmojiSummary,
   ActivityKindSummary,
   ActivityPerson,
   ActivityTarget,
   ActivityTargetKind,
 } from '../useActivityStats'
 import {
-  EMOJI_LABELS,
   KIND_LABELS,
   VISIBLE_RANK,
   formatCoins,
@@ -90,44 +88,6 @@ export function KindBreakdown({
             <Bar ratio={item.coins / Math.max(1, total)} />
           </li>
         ))}
-      </ul>
-    </div>
-  )
-}
-
-/** 表情构成：按次数占比，heart / link 用固定说法，其余表情保留原值。 */
-export function EmojiBreakdown({
-  title,
-  items,
-  total,
-}: {
-  title: string
-  items: ActivityEmojiSummary[]
-  total: number
-}) {
-  if (items.length === 0) return null
-  return (
-    <div className="space-y-2">
-      <p className="text-xs font-medium text-muted-foreground">{title}</p>
-      <ul className="space-y-2">
-        {items.map((item) => {
-          const label =
-            item.kind === 'other' ? (item.emoji ?? '未标注表情') : EMOJI_LABELS[item.kind]
-          return (
-            <li key={`${item.kind}-${item.emoji ?? ''}`} className="space-y-1">
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">{label}</span>
-                <span className="tabular-nums text-foreground">
-                  {formatCoins(item.count)} 个
-                  <span className="ml-1 text-muted-foreground">
-                    ({formatPercent(item.count, total)}%)
-                  </span>
-                </span>
-              </div>
-              <Bar ratio={item.count / Math.max(1, total)} />
-            </li>
-          )
-        })}
       </ul>
     </div>
   )

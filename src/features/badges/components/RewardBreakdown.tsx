@@ -1,6 +1,6 @@
 import { useActivityStats, type ActivityStats } from '../useActivityStats'
 import { BreakdownSection } from './BreakdownSection'
-import { KindBreakdown, TopPeople, TopTargets } from './BreakdownParts'
+import { KindBreakdown, TopTargets } from './BreakdownParts'
 import {
   KIND_BREAKDOWN_LABELS,
   formatAverage,
@@ -56,10 +56,9 @@ function RewardStatsBody({ stats, tipOutCoins }: { stats: ActivityStats; tipOutC
         labels={KIND_BREAKDOWN_LABELS}
       />
       <TopTargets title="消耗最多的地方" items={stats.topTargets} />
-      <TopPeople title="打赏最多的人" items={stats.topRecipients} />
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         按金币流水（send_reward）统计，T+1 更新，今天及未同步的打赏不计入；同一帖子或评论的多次打赏会合并。
-        点击用户名可在 2libra 查看对方主页。
+        流水只记录打赏落点，不包含被打赏人。
       </p>
     </div>
   )
@@ -70,7 +69,7 @@ export interface RewardBreakdownProps {
   tipOutCoins: number | null
 }
 
-/** 「慷慨解囊」详情里的打赏去向：钱花在哪、哪里最多、打赏谁最多。 */
+/** 「慷慨解囊」详情里的打赏去向：钱花在哪、哪里最多。 */
 export function RewardBreakdown({ tipOutCoins }: RewardBreakdownProps) {
   const stats = useActivityStats(true, 'reward', null)
 
@@ -78,7 +77,7 @@ export function RewardBreakdown({ tipOutCoins }: RewardBreakdownProps) {
     <BreakdownSection
       heading="打赏去向"
       headingId="reward-breakdown-heading"
-      loginPrompt="登录后可以看清每一笔打赏花在了哪个帖子或评论、打赏谁最多。"
+      loginPrompt="登录后可以看清每一笔打赏花在了哪个帖子或评论。"
       scopeHint="需要额外授权读取金币流水；只读流水，不会发起任何支付。"
       noun="打赏"
       stats={stats}
