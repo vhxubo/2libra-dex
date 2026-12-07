@@ -8,7 +8,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { userAboutUrl } from '@/features/sources/data'
 import { useAuth } from '../AuthContext'
 
 /** 导航栏用户菜单：头像 + 用户名（小屏仅头像），含 2libra 主页外链与退出登录。 */
@@ -47,7 +46,11 @@ export function UserMenu() {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <a href={userAboutUrl(user.username)} target="_blank" rel="noreferrer noopener">
+          <a
+            href={`https://2libra.com/user/${encodeURIComponent(user.username)}/about`}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
             <ExternalLink aria-hidden />
             2libra 主页
           </a>

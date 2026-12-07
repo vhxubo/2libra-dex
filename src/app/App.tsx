@@ -6,8 +6,8 @@ import { SiteHeader } from './SiteHeader'
 const BadgeDexPage = lazy(() => import('@/features/badges/BadgeDexPage'))
 const GifMakerPage = lazy(() => import('@/features/badges/gif/GifMakerPage'))
 const PandoraEventsPage = lazy(() => import('@/features/pandora/PandoraEventsPage'))
-const DataSourcesPage = lazy(() => import('@/features/sources/DataSourcesPage'))
 const AuthCallbackPage = lazy(() => import('@/features/auth/AuthCallbackPage'))
+const ChangelogPage = lazy(() => import('@/features/changelog/ChangelogPage'))
 
 export default function App() {
   return (
@@ -26,7 +26,7 @@ export default function App() {
             <Route path="/badges" element={<BadgeDexPage />} />
             <Route path="/gif-maker" element={<GifMakerPage />} />
             <Route path="/pandoras" element={<PandoraEventsPage />} />
-            <Route path="/sources" element={<DataSourcesPage />} />
+            <Route path="/changelog" element={<ChangelogPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="*" element={<Navigate to="/badges" replace />} />
           </Routes>

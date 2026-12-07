@@ -1,8 +1,8 @@
 # 2Libra 图鉴
 
-2Libra 徽章图鉴:浏览已采集的徽章数据,支持搜索、筛选、排序、分页与详情分享;「潘多拉事件」页以纯表格展示已采集的事件记录,支持按稀有度与 tier_code 排序;内置数据来源页(`/sources`)与浅色/深色主题切换;支持使用 2libra 账号 OAuth 登录(Cloudflare Worker 代理授权码交换并签发会话),登录后自动标记已获得的徽章并可按获得状态筛选。站点包含徽章图鉴、潘多拉事件与数据来源三个页面。
+2Libra 徽章图鉴:浏览徽章数据,支持搜索、筛选、排序、分页与详情分享;「潘多拉事件」页以纯表格展示事件记录,支持按稀有度与 tier_code 排序;内置浅色/深色主题切换;支持使用 2libra 账号 OAuth 登录(Cloudflare Worker 代理授权码交换并签发会话),登录后自动标记已获得的徽章并可按获得状态筛选。站点包含徽章图鉴、潘多拉事件、GIF 工具与更新记录四个页面。
 
-> 数据说明:徽章数据来自对 2Libra 徽章卡片的公开页面采集(见根目录 `top/*.html` 与 `extract_badges.py`),当前 34 条记录;潘多拉事件数据来自社区收集贴([forum-function/nRdljKG](https://2libra.com/post/forum-function/nRdljKG))与其公开通知接口,当前 29 条采集记录,内容完全重复的仅保留最新一条,页面展示 21 条。本站不宣称是完整官方图鉴,也不推断稀有度名称、获取有效期或当前可获取状态。
+> 数据说明:当前收录 34 条徽章记录、205 条潘多拉事件记录(按内容去重后,页面按事件名合并为 29 组)。本站不宣称是完整官方图鉴,也不推断稀有度名称、获取有效期或当前可获取状态。
 
 ## 技术栈
 
@@ -27,15 +27,69 @@
 | `pnpm test` | 运行全部测试(Vitest,单次) |
 | `pnpm test:watch` | 测试-watch 模式 |
 
+## 本地开发与部署
+
+### 环境准备
+
+- Node.js 26(`mise.toml` 已固定,可用 `mise install` 安装)与 pnpm;Wrangler 是项目 devDependency,无需全局安装。
+- `pnpm install` 安装依赖。
+- 需要登录联调时,在项目根创建 `.dev.vars`(已 gitignore):
+
+  ```dotenv
+  OAUTH_CLIENT_ID=<2libra 应用的 client_id>
+  OAUTH_CLIENT_SECRET=<2libra 应用的 client_secret>
+  OAUTH_REDIRECT_URI=<与 2libra 注册值完全一致的回调地址>
+  AUTH_SESSION_KEY=<任意高强度随机串,用于会话签名>
+  ```
+
+  未配置这些变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,其余功能不受影响。
+
+### 方式一:Vite 开发服务器(日常开发)
+
+```sh
+pnpm dev    # 默认 http://localhost:5173
+```
+
+`/api/badge-icon` 由 Vite 直接代理到 R2,不依赖 Worker;`/api/auth/*` 代理到 `http://127.0.0.1:8787`,需要登录或个人数据时另开一个终端启动 Worker:
+
+```sh
+# 终端 1:wrangler dev 通过 assets 绑定读取 dist/,必须先构建
+pnpm build && pnpm dev:worker    # 默认 http://localhost:8787
+
+# 终端 2:页面统一从 Vite 地址访问
+pnpm dev
+```
+
+### 方式二:Worker 本地一体化(贴近生产)
+
+```sh
+pnpm build
+pnpm dev:worker    # 访问 wrangler 输出的地址,默认 http://localhost:8787
+```
+
+此方式由 Worker 一并提供静态资产、`/api/auth/*` 与 SPA 回退,行为与生产一致。修改前端代码后需重新 `pnpm build`,Worker 才会看到新产物。
+
+### 构建预览与校验
+
+```sh
+pnpm typecheck && pnpm lint && pnpm test
+pnpm build && pnpm preview    # 默认 http://localhost:4173
+```
+
+访问 `http://localhost:4173/badges?badge=followers` 应能正常打开详情弹窗,用于验证 SPA 回退;部署到纯静态托管时同样需要配置回退,见下方「部署(其他静态托管)」。
+
+### 常见问题
+
+- 登录按钮显示「登录暂未开放」:`.dev.vars` 缺少 OAuth 配置或会话密钥,`/api/auth/config` 返回 503。
+- `/api/auth` 返回 502 / `ECONNREFUSED`:Worker 未启动、端口不是 8787,或未执行 `pnpm build` 导致 `dist/` 缺失。
+- 授权回跳失败:`OAUTH_REDIRECT_URI` 必须与 2libra 应用的注册值完全一致;完整授权回跳需在注册域名下进行,本地主要调试 API 与界面表现。
+- `.dev.vars`、`.wrangler/`、`dist/` 均已 gitignore,不会入库。
+
 ## 数据更新
 
-`badges.json` 是唯一的数据源,构建时直接导入(`src/features/badges/data.ts`),没有第二份数据。文件结构为 `{ meta: { badgeCount, updatedAt }, badges: [...] }`,`meta.badgeCount` 为采集到的唯一徽章数,`meta.updatedAt` 为脚本生成日期(YYYY-MM-DD),图鉴页头部展示为"数据更新于":
+徽章数据保存在根目录 `badges.json`,构建时直接导入(`src/features/badges/data.ts`)。文件结构为 `{ meta: { badgeCount, updatedAt }, badges: [...] }`,`meta.badgeCount` 为徽章数,`meta.updatedAt` 为数据日期(YYYY-MM-DD),图鉴页头部展示为"数据更新于"。更新 `badges.json` 后重新构建部署即可,页面与测试均从该 JSON 读取。
 
-1. 将新的徽章卡片页面快照存入 `top/*.html`;
-2. 运行 `python3 extract_badges.py`,脚本会解析、跨用户合并去重、按"等级 + 获得率 + ID"排序并覆盖写回根目录 `badges.json`;
-3. 重新构建部署即可,页面与测试均从该 JSON 读取。
-
-字段含义保持采集时的定义:`id / name / icon / level(T0–T3) / rate(采集到的获得率,%) / condition(获取条件) / attrType(佩戴属性·描述) / attr(属性文本)`。由于采集到的获得率不准确,页面(卡片、详情、表格)不展示该数值,排序也不再使用;`rate` 仅作为采集原值保留在数据中。`attrType` 同样不在徽章信息中展示,也不再提供筛选(工具栏、GIF 选择弹窗与 URL 参数均已移除),仅作为采集字段保留;页面只展示 `attr` 属性文本。
+字段含义:`id / name / icon / level(T0–T3) / rate(获得率,%) / condition(获取条件) / attrType(佩戴属性·描述) / attr(属性文本)`。`rate` 数值不准确,页面(卡片、详情、表格)不展示,排序也不使用;`attrType` 同样不在徽章信息中展示,也不提供筛选(工具栏、GIF 选择弹窗与 URL 参数均已移除),页面只展示 `attr` 属性文本。
 
 ### PWA 与离线缓存
 
@@ -45,23 +99,22 @@
   - 应用外壳:install 预缓存 `/`、`index.html`、manifest 与图标(单个失败不阻断安装);导航请求 network-first,离线回退缓存的 `index.html`,SPA 子路由可直接打开;`/assets/**`、`/icons/**`、favicon 与 manifest 走 cache-first。
   - 图标:图标托管在 2libra 的 R2(`https://r2.2libra.com/badge/...`,小图标在 `svg/` 子目录),只增不改,因此上游 `r2.2libra.com/badge/**` 与同源兜底代理 `/api/badge-icon` 走 cache-first、命中不回源;只缓存成功响应,新增图标当日即可用。
   - API(`/api/**`,图标代理除外)与非同源请求一律放行,不缓存会话等动态数据;其他缓存前缀不触碰。
-  - 缓存名 `badge-icons-v1` / `2libra-shell-v1`,`activate` 清理同前缀旧版本;改策略时递增版本号即可整体失效。
-- `src/lib/pwa.ts`:`registerPwa()` 在 `load` 之后注册 SW,不支持或注册失败时静默降级。`src/main.tsx` 调用。
+  - 缓存名 `badge-icons-v1` / `2libra-shell-<最近更新日期>`(旧版无日期注册沿用 `2libra-shell-v1`),`activate` 清理同前缀旧版本。
+- `src/lib/pwa.ts`:`registerPwa()` 在 `load` 之后注册 `/sw.js?updated=<YYYY-MM-DD>`,不支持或注册失败时静默降级。`src/main.tsx` 调用。日期变化即更换 SW 脚本地址并触发安装,外壳缓存名随日期变化,确保当天更新后的静态资源不被旧缓存命中。
 - 首次在线访问后,再次打开(含刷新、重开标签页、离线)可从 Cache Storage 命中外壳与已访问过的资源;GIF 生成时 `fetchIconBlob` 的直连请求同样被图标缓存命中。
 
 ### 潘多拉事件数据
 
-`pandora.json` 是潘多拉事件页的唯一数据源,同样构建时导入(`src/features/pandora/data.ts`),文件结构为 `{ meta: { eventCount }, events: [...] }`,每条事件保留 `id / payload / created_at`,`payload` 内含 `rarity(bronze·silver·gold·purple) / tier_code / event_code / event_name / event_title / rolled_value(可为 null)`。数据按 `created_at` 从新到旧存放,页面不展示时间列,`created_at` 仅作同稀有度/同 tier_code 内的排序回退;`message` 字段与 `event_name：event_title` 重复,接入时丢弃。
+潘多拉事件数据保存在根目录 `pandora.json`,构建时直接导入(`src/features/pandora/data.ts`)。文件结构为 `{ meta: { eventCount }, events: [...] }`,每条事件保留 `id / payload / created_at`,`payload` 内含 `rarity(bronze·silver·gold·purple) / tier_code / event_code / event_name / event_title / rolled_value(可为 null)`。数据按 `created_at` 从新到旧存放,页面不展示时间列,`created_at` 仅作同稀有度/同 tier_code 内的排序回退;`message` 字段与 `event_name：event_title` 重复,接入时丢弃。
 
-数据出处为社区收集贴 [【💰】潘多拉事件收集贴](https://2libra.com/post/forum-function/nRdljKG)(帖内含按稀有度排序的去重事件表,与本站 bronze < silver < gold < purple 的高低序一致)。旧采集用的 `GET /api/notifications/list?type=pandora` 已不在开放 API 中;v1 对应接口为 `GET https://2libra.com/api/v1/me/notifications?type=pandora`(需 `read:me` scope 与 Bearer 令牌,仅能读当前用户)。
+更新 `pandora.json` 后重新构建部署即可,页面与测试均从该 JSON 读取。
 
 ## 目录结构
 
 ```
-badges.json              # 徽章唯一数据源(采集脚本输出,构建时导入)
-pandora.json             # 潘多拉事件唯一数据源(采集输出,构建时导入)
-extract_badges.py        # 采集解析脚本
-top/                     # 采集的原始页面快照(gitignore)
+badges.json              # 徽章数据(构建时导入)
+pandora.json             # 潘多拉事件数据(构建时导入)
+update_data.py           # 数据导入脚本
 wrangler.jsonc           # Cloudflare Workers 部署配置(main + assets)
 worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   index.ts               # 路由:/api/auth/* 五个端点,其余转静态资产
@@ -94,7 +147,7 @@ src/
     useUserProgress.ts   # 全量个人常量缓存、后台校验、定时刷新与手动刷新
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
-  features/sources/      # 数据来源页
+  features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
   test/setup.ts          # Vitest 测试环境准备
 ```
 
@@ -104,10 +157,17 @@ src/
 | --- | --- |
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
-| `/sources` | 数据来源(徽章图鉴页头入口进入) |
+| `/gif-maker` | GIF 工具 |
+| `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
 | `/auth/callback` | OAuth 授权回跳处理(无界面内容,完成后跳回图鉴) |
 
 未知路径一律重定向回 `/badges`。
+
+## 更新记录与缓存刷新
+
+- 不维护前端版本号,改用更新日期标识每次更新:页脚展示「更新于 YYYY-MM-DD」并链接到 `/changelog`,导航栏也有「更新记录」入口。
+- 更新记录面向全部变更:功能、问题修复与数据更新都计入。`src/features/changelog/data.ts` 的 `CHANGELOG` 按日期从新到旧排列,字段为 `date / kind(feature·data·fix) / title / changes`;同一天的多条记录由 `CHANGELOG_DAYS` 合并为一张日期卡片,页面按「每天更新」展示。
+- 有新更新时:① 在 `CHANGELOG` 顶部加一条当天日期的记录(包括只更新 `badges.json` / `pandora.json` 的数据更新);② 构建部署。`LATEST_UPDATED_AT` 自动取最新日期,SW 注册地址和外壳缓存名随之变化,浏览器会安装新 SW 并清理旧缓存,无需手改 `public/sw.js` 或 `package.json` 的 `version`。
 
 ## 查询与 URL 状态
 
@@ -132,10 +192,6 @@ src/
 - 首次访问跟随系统 `prefers-color-scheme`,之后通过导航栏按钮切换并持久化到 `localStorage`(键 `theme`)。
 - `index.html` 内联脚本在首屏渲染前应用主题,避免深色模式闪白。
 - 切换时同步 `meta[name="theme-color"]`,移动端地址栏颜色跟随主题。
-
-## 数据来源页
-
-`/sources` 展示采集时参考的公开用户页面:2Libra 管理员与金币排行榜 Top 10,均链接到对应的用户介绍页,数据维护在 `src/features/sources/data.ts`。
 
 ## 登录(2libra OAuth 2.0)
 
@@ -179,7 +235,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 两套数据只在图鉴页挂载时拉取,离开页面后不再有后台请求;重新进入即按上述策略复用缓存并校验。
 
-会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)会在 `/api/auth/session` 或进展接口刷新并轮换 cookie(同一 isolate 内并发合并,上游 60 秒幂等兜底)。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。刷新令牌失效、旧会话无令牌快照或令牌密文解不开时,接口清除会话 cookie 并返回 401,图鉴页展示「重新登录」入口,不再出现「页面显示已登录但刷新拿到 401」的状态。本地联调:`.dev.vars` 写入三个键(`OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `AUTH_SESSION_KEY`,gitignore 已忽略),`pnpm build && pnpm dev:worker` 后用 `wrangler dev` 的地址访问;`pnpm dev` 的 Vite 已把 `/api/auth` 代理到 `127.0.0.1:8787`。注意 redirect_uri 须与 2libra 注册值完全一致,完整授权回跳需在注册的域名下进行(本地仅适合调试 API 与界面)。
+会话为无状态签名 cookie,不依赖数据库;令牌以密文存在 cookie 中,access_token 过期(提前 30 秒)会在 `/api/auth/session` 或进展接口刷新并轮换 cookie(同一 isolate 内并发合并,上游 60 秒幂等兜底)。v1 下 access_token 有效期 1 小时、refresh_token 滑动 30 天(绝对上限 90 天),到期后需重新授权。刷新令牌失效、旧会话无令牌快照或令牌密文解不开时,接口清除会话 cookie 并返回 401,图鉴页展示「重新登录」入口,不再出现「页面显示已登录但刷新拿到 401」的状态。本地联调详见「本地开发与部署」:`.dev.vars` 写入四个键(`OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OAUTH_REDIRECT_URI` / `AUTH_SESSION_KEY`,gitignore 已忽略),`pnpm build && pnpm dev:worker` 后可用 `wrangler dev` 的地址访问;`pnpm dev` 的 Vite 已把 `/api/auth` 代理到 `127.0.0.1:8787`。注意 redirect_uri 须与 2libra 注册值完全一致,完整授权回跳需在注册的域名下进行(本地仅适合调试 API 与界面)。
 
 ## 部署(Cloudflare Workers)
 
@@ -242,4 +298,4 @@ npx wrangler deploy
 
 ## 版本边界
 
-登录已完成(OAuth 2.0 + PKCE + 会话 cookie + 导航栏用户菜单),已获得徽章与个人常量进展均通过开放 API v1 获取;不包含个人收藏、管理后台与自动采集。潘多拉事件当前为静态数据快照展示,不含事件效果实时解析。`content` 的完整 Markdown 超集渲染(emoji、`{{KEY}}`、daisyUI 组件 token)未实现,目前只消费其中的常量渲染素材展示进展。数据库(D1/KV)为后续规划,当前会话为无状态签名 cookie,接入时无需重构登录流程。
+登录已完成(OAuth 2.0 + PKCE + 会话 cookie + 导航栏用户菜单),已获得徽章与个人常量进展均通过开放 API v1 获取;不包含个人收藏与管理后台。潘多拉事件当前为静态数据快照展示,不含事件效果实时解析。`content` 的完整 Markdown 超集渲染(emoji、`{{KEY}}`、daisyUI 组件 token)未实现,目前只消费其中的常量渲染素材展示进展。数据库(D1/KV)为后续规划,当前会话为无状态签名 cookie,接入时无需重构登录流程。

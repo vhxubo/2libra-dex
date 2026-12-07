@@ -1,12 +1,22 @@
 /**
  * 2Libra 图鉴 Service Worker：PWA 离线外壳 + 徽章图标本地缓存。
  *
- * - 应用外壳：install 预缓存；导航 network-first，离线回退 index.html；静态资源 cache-first。
+ * - 应用外壳：install 预缓存；导航 network-first，离线回退 index.html；静态资源 cache-first；
+ *   缓存名带最近更新日期，当天有更新时整体失效并清理旧缓存。
  * - 徽章图标：cache-first，永久缓存（图标只增不改，不回源校验）。
  * - API 与非同源请求一律放行，避免缓存会话等动态数据。
  */
+/**
+ * 最近更新日期由注册地址 /sw.js?updated=<YYYY-MM-DD> 传入。
+ * 日期变化时脚本地址随之变化，浏览器会安装新 SW；外壳缓存名带日期，
+ * 避免更新后的页面仍命中旧版 assets。无日期的旧注册沿用 legacy 缓存名。
+ */
+const SW_UPDATED_AT =
+  new URL(self.location.href ?? `${self.location.origin}/sw.js`).searchParams.get('updated') ||
+  'legacy'
 const ICON_CACHE = 'badge-icons-v1'
-const SHELL_CACHE = '2libra-shell-v1'
+const SHELL_CACHE = `2libra-shell-${SW_UPDATED_AT}`
+const LEGACY_SHELL_CACHE = '2libra-shell-v1'
 const CACHE_PREFIXES = ['badge-icons-', '2libra-shell-']
 const SHELL_URLS = [
   '/',
@@ -88,7 +98,8 @@ self.addEventListener('activate', (event) => {
             (name) =>
               CACHE_PREFIXES.some((prefix) => name.startsWith(prefix)) &&
               name !== ICON_CACHE &&
-              name !== SHELL_CACHE,
+              name !== SHELL_CACHE &&
+              name !== LEGACY_SHELL_CACHE,
           )
           .map((name) => caches.delete(name)),
       )

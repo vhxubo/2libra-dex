@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import raw from '../../../pandora.json'
 import { PANDORA_EVENT_COUNT, PANDORA_EVENTS, RARITY_COUNTS, TIER_CODES } from './data'
 import { RARITIES } from './types'
 
 describe('pandora 数据接入', () => {
-  it('内容完全重复的记录去重后共 22 条', () => {
-    expect(PANDORA_EVENT_COUNT).toBe(22)
-    expect(PANDORA_EVENTS).toHaveLength(22)
+  it('内容完全重复的记录全部去重，meta 与实际条数一致', () => {
+    expect(PANDORA_EVENT_COUNT).toBe(raw.events.length)
+    expect(PANDORA_EVENTS).toHaveLength(raw.meta.eventCount)
   })
 
   it('内容字段完全一致的事件至多一条', () => {
@@ -29,7 +30,14 @@ describe('pandora 数据接入', () => {
   })
 
   it('稀有度计数与总数一致', () => {
-    expect(RARITY_COUNTS).toEqual({ bronze: 6, silver: 4, gold: 4, purple: 8 })
+    expect(Object.values(RARITY_COUNTS).reduce((sum, count) => sum + count, 0)).toBe(
+      PANDORA_EVENT_COUNT,
+    )
+    for (const rarity of RARITIES) {
+      expect(RARITY_COUNTS[rarity]).toBe(
+        PANDORA_EVENTS.filter((event) => event.rarity === rarity).length,
+      )
+    }
   })
 
   it('采集顺序为时间从新到旧', () => {
@@ -39,16 +47,9 @@ describe('pandora 数据接入', () => {
   })
 
   it('tier_code 去重且按字母排序', () => {
-    expect(TIER_CODES).toEqual([
-      'avatar_shrink_purple',
-      'avatar_skew_purple',
-      'bronze',
-      'bronze_bonus',
-      'gold',
-      'purple',
-      'purple_bonus',
-      'silver',
-      'silver_penalty',
-    ])
+    expect(TIER_CODES).toEqual([...TIER_CODES].sort())
+    expect(new Set(TIER_CODES).size).toBe(TIER_CODES.length)
+    expect(TIER_CODES).toContain('bronze')
+    expect(TIER_CODES).toContain('purple')
   })
 })

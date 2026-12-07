@@ -1,8 +1,2324 @@
 {
   "meta": {
-    "eventCount": 30
+    "eventCount": 205
   },
   "events": [
+    {
+      "id": "c9b643ef-929d-35b4-b6cc-16ea07e8ff4c",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -25%，收益少一点，花费也少一点。",
+        "rolled_value": -25
+      },
+      "created_at": "2026-12-07T01:22:27.021Z"
+    },
+    {
+      "id": "f17c7a6a-ab24-3d55-bf2b-78bf3a2bfb21",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 167 金币。",
+        "rolled_value": 167
+      },
+      "created_at": "2026-12-07T01:16:24.912Z"
+    },
+    {
+      "id": "6c87464c-e568-3191-ab2b-fb064a4948e0",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 165 金币。",
+        "rolled_value": 165
+      },
+      "created_at": "2026-12-07T01:09:06.454Z"
+    },
+    {
+      "id": "8bc3c053-d172-34eb-86f1-cc61e2133a79",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 130 金币。",
+        "rolled_value": 130
+      },
+      "created_at": "2026-12-07T01:06:46.421Z"
+    },
+    {
+      "id": "cad1166f-a1f3-3253-b645-37f1aad125b1",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 262 金币，毫不费劲。",
+        "rolled_value": 262
+      },
+      "created_at": "2026-12-07T01:06:33.676Z"
+    },
+    {
+      "id": "bba8589e-dbd2-3acf-88a7-80be3f94d79e",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 292 金币，毫不费劲。",
+        "rolled_value": 292
+      },
+      "created_at": "2026-12-07T01:06:13.431Z"
+    },
+    {
+      "id": "84ad1bd3-f237-3427-9cf0-c4e5a89a9689",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 42%。",
+        "rolled_value": 42
+      },
+      "created_at": "2026-12-07T00:56:47.009Z"
+    },
+    {
+      "id": "b8b62a38-ea11-35ed-98c6-0862e6a08d90",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 98 金币。",
+        "rolled_value": 98
+      },
+      "created_at": "2026-12-07T00:49:20.754Z"
+    },
+    {
+      "id": "f6d9b3f8-cb05-3c33-a668-5a20c48f4179",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 13 位用户注册后，额外获得 2667 金币。",
+        "rolled_value": 2667
+      },
+      "created_at": "2026-12-07T00:40:53.538Z"
+    },
+    {
+      "id": "e9e35582-df32-3099-83ed-c6aead8db77a",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 79 金币。",
+        "rolled_value": 79
+      },
+      "created_at": "2026-12-07T00:40:36.634Z"
+    },
+    {
+      "id": "bb22dd8e-6191-3673-ae00-ac61d2cd0e2b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 119 金币。",
+        "rolled_value": 119
+      },
+      "created_at": "2026-12-07T00:35:28.079Z"
+    },
+    {
+      "id": "5455a93e-3bd8-30b6-b3b5-2272dba8efab",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 94 金币。",
+        "rolled_value": 94
+      },
+      "created_at": "2026-12-07T00:34:15.991Z"
+    },
+    {
+      "id": "b83fcae3-1ebb-309a-b99e-a9af61fdb468",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 195 金币。",
+        "rolled_value": 195
+      },
+      "created_at": "2026-12-07T00:29:45.342Z"
+    },
+    {
+      "id": "dd8865ec-9a57-3d86-a37c-d9316101e659",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 400 金币，毫不费劲。",
+        "rolled_value": 400
+      },
+      "created_at": "2026-12-07T00:19:39.773Z"
+    },
+    {
+      "id": "46a3c6eb-4869-3a49-b574-7daca68b2380",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "single_hit_wonder",
+        "event_name": "命中！",
+        "event_title": "命中！生效期间发帖不消耗金币。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-06T19:34:29.550Z"
+    },
+    {
+      "id": "386fe5f2-1e92-37dc-b3fa-4cba998fffb3",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 248 金币，毫不费劲。",
+        "rolled_value": 248
+      },
+      "created_at": "2026-12-06T15:57:13.007Z"
+    },
+    {
+      "id": "14327cc5-2046-31e9-9ae2-a86d9f46988e",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 159 金币。",
+        "rolled_value": 159
+      },
+      "created_at": "2026-12-06T15:22:09.379Z"
+    },
+    {
+      "id": "a0ff395a-82ba-3bdb-9af8-cb9cb3d57567",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 53%。",
+        "rolled_value": 53
+      },
+      "created_at": "2026-12-06T15:03:15.989Z"
+    },
+    {
+      "id": "ac202b55-40ce-3ae1-a29e-bc274a7ec6f9",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 5 位用户注册后，额外获得 1602 金币。",
+        "rolled_value": 1602
+      },
+      "created_at": "2026-12-06T13:44:27.865Z"
+    },
+    {
+      "id": "01460c8c-32cc-3c51-8abb-6b83df24aec0",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 47%。",
+        "rolled_value": 47
+      },
+      "created_at": "2026-12-06T13:36:04.431Z"
+    },
+    {
+      "id": "7dad9720-6a8f-3eb2-84ac-2ac25591e741",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +26%，收益多一点，花费也多一点。",
+        "rolled_value": 26
+      },
+      "created_at": "2026-12-06T13:28:36.281Z"
+    },
+    {
+      "id": "eaad1d8f-7e7a-3999-a30e-9d38aa77bf91",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 53 金币。",
+        "rolled_value": 53
+      },
+      "created_at": "2026-12-06T12:59:39.981Z"
+    },
+    {
+      "id": "4b8dbb5d-84fb-3dc2-8968-2b0fa7f463be",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 14 位用户注册后，额外获得 2723 金币。",
+        "rolled_value": 2723
+      },
+      "created_at": "2026-12-06T12:29:49.318Z"
+    },
+    {
+      "id": "56e5f984-edbd-3ccf-a533-1294228bf62a",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 38%。",
+        "rolled_value": 38
+      },
+      "created_at": "2026-12-06T12:11:38.283Z"
+    },
+    {
+      "id": "1c938fec-9fb7-3888-b3e9-27af2f24faa0",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 293 金币，毫不费劲。",
+        "rolled_value": 293
+      },
+      "created_at": "2026-12-06T09:56:12.286Z"
+    },
+    {
+      "id": "7d881920-eb49-33c7-8983-e4395852aa35",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 2 位用户注册后，额外获得 1385 金币。",
+        "rolled_value": 1385
+      },
+      "created_at": "2026-12-06T09:33:24.492Z"
+    },
+    {
+      "id": "ebe18940-5e88-3a64-bf33-405de461bcab",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 240 金币，毫不费劲。",
+        "rolled_value": 240
+      },
+      "created_at": "2026-12-06T08:28:36.629Z"
+    },
+    {
+      "id": "f46c249b-6fd2-385d-a1bc-aa83e6486e59",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +7%，收益多一点，花费也多一点。",
+        "rolled_value": 7
+      },
+      "created_at": "2026-12-06T07:14:34.824Z"
+    },
+    {
+      "id": "c369259d-8f62-31b0-b4d0-0dbf499939da",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 17 个回复时，奖励 287 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 287
+      },
+      "created_at": "2026-12-06T05:40:37.742Z"
+    },
+    {
+      "id": "50d94994-73c3-3d41-af9c-101f90c96952",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 15 个可获得 1–750 金币。",
+        "rolled_value": 750
+      },
+      "created_at": "2026-12-06T04:25:16.250Z"
+    },
+    {
+      "id": "bc8e6433-ded1-3c03-ab41-bd87ae70175c",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 34%。",
+        "rolled_value": 34
+      },
+      "created_at": "2026-12-06T03:27:35.984Z"
+    },
+    {
+      "id": "d7417cbb-168a-3347-a7f6-88a0232e4ab1",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 125 金币。",
+        "rolled_value": 125
+      },
+      "created_at": "2026-12-06T03:08:30.441Z"
+    },
+    {
+      "id": "e69cf8ef-978f-359f-986e-b88ad12d2e20",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 72 金币。",
+        "rolled_value": 72
+      },
+      "created_at": "2026-12-06T03:02:19.306Z"
+    },
+    {
+      "id": "c6bba9c6-2b14-3c22-95fc-29ab0864bfb6",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 399 金币，毫不费劲。",
+        "rolled_value": 399
+      },
+      "created_at": "2026-12-06T02:27:28.486Z"
+    },
+    {
+      "id": "2d4c0d2a-22b7-38e7-ad75-9902bbb1dff6",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -7%，收益少一点，花费也少一点。",
+        "rolled_value": -7
+      },
+      "created_at": "2026-12-06T02:26:02.790Z"
+    },
+    {
+      "id": "82bc1105-4c01-3b30-9179-9b8419ca26db",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 26 个回复时，奖励 649 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 649
+      },
+      "created_at": "2026-12-06T01:48:06.712Z"
+    },
+    {
+      "id": "6a54a33b-7483-345c-9060-191f935d0932",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "hot_and_cold_badge",
+        "event_name": "忽冷忽热",
+        "event_title": "恭喜恭喜，忽冷忽热徽章空降成功，从此你的天气由你做主！",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-06T01:31:27.872Z"
+    },
+    {
+      "id": "646f562c-47e1-330f-988e-2de98728ec6b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 138 金币。",
+        "rolled_value": 138
+      },
+      "created_at": "2026-12-06T01:06:39.598Z"
+    },
+    {
+      "id": "e52244fe-cc42-316f-bd7c-620d461c76a0",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 55%。",
+        "rolled_value": 55
+      },
+      "created_at": "2026-12-06T01:06:32.845Z"
+    },
+    {
+      "id": "91ab8b9e-aecb-37e5-b815-c5abfcf97c78",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 12 个回复时，奖励 241 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 241
+      },
+      "created_at": "2026-12-06T01:01:12.396Z"
+    },
+    {
+      "id": "79ca4d66-e4c3-33da-a257-431c7ce176d9",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 194 金币。",
+        "rolled_value": 194
+      },
+      "created_at": "2026-12-06T00:52:01.289Z"
+    },
+    {
+      "id": "be4cdf26-b471-3be2-bd2a-baaf53482261",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 109 金币。",
+        "rolled_value": 109
+      },
+      "created_at": "2026-12-05T23:26:58.631Z"
+    },
+    {
+      "id": "6c584cf5-ed0c-367b-b67e-0f2738fdd012",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 113 金币。",
+        "rolled_value": 113
+      },
+      "created_at": "2026-12-05T23:15:03.039Z"
+    },
+    {
+      "id": "e071be95-dcb5-36e5-847d-c9374c7cbca2",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 16 个可获得 1–750 金币。",
+        "rolled_value": 750
+      },
+      "created_at": "2026-12-05T23:09:33.953Z"
+    },
+    {
+      "id": "a40898e3-a9fb-3a24-aa9b-90f15d93d93b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 3 位用户注册后，额外获得 849 金币。",
+        "rolled_value": 849
+      },
+      "created_at": "2026-12-05T22:53:00.083Z"
+    },
+    {
+      "id": "a511050d-7240-331a-99b4-073f63912dc1",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 24 个可获得 1501–2250 金币。",
+        "rolled_value": 2250
+      },
+      "created_at": "2026-12-04T07:24:44.586Z"
+    },
+    {
+      "id": "962c1b21-a98d-3666-99c6-18c534499144",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 27 个回复时，奖励 957 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 957
+      },
+      "created_at": "2026-12-04T07:06:41.110Z"
+    },
+    {
+      "id": "e8c35acb-7f5e-3264-ab8d-27afe662b230",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 285 金币，毫不费劲。",
+        "rolled_value": 285
+      },
+      "created_at": "2026-12-04T07:01:42.286Z"
+    },
+    {
+      "id": "72cfb5bb-ab0f-352e-b2f1-6c343dd49977",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 193 金币。",
+        "rolled_value": 193
+      },
+      "created_at": "2026-12-04T06:47:16.739Z"
+    },
+    {
+      "id": "93231823-5c04-3572-aaa2-3cbcd3151e09",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -24%，收益少一点，花费也少一点。",
+        "rolled_value": -24
+      },
+      "created_at": "2026-12-04T06:09:13.756Z"
+    },
+    {
+      "id": "8b90c042-a05d-3546-b58f-d9a95e933b2d",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 45%。",
+        "rolled_value": 45
+      },
+      "created_at": "2026-12-04T06:02:58.123Z"
+    },
+    {
+      "id": "562f09c4-8ec4-3513-8978-591ca4ccecd4",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 68 金币。",
+        "rolled_value": 68
+      },
+      "created_at": "2026-12-04T05:43:16.305Z"
+    },
+    {
+      "id": "497445e3-4298-3c05-b7bc-3c0b16a135ce",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 30 个回复时，奖励 980 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 980
+      },
+      "created_at": "2026-12-04T04:36:55.097Z"
+    },
+    {
+      "id": "b7320797-b86c-3887-b91b-f9cff1fded89",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -11%，收益少一点，花费也少一点。",
+        "rolled_value": -11
+      },
+      "created_at": "2026-12-04T03:44:02.391Z"
+    },
+    {
+      "id": "af32295a-1976-3591-90b2-857873364bf0",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 150 金币。",
+        "rolled_value": 150
+      },
+      "created_at": "2026-12-04T02:50:41.382Z"
+    },
+    {
+      "id": "c8f72958-8a8e-3162-9a39-9717ad4b8658",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 106 金币。",
+        "rolled_value": 106
+      },
+      "created_at": "2026-12-04T02:44:05.950Z"
+    },
+    {
+      "id": "f22f27b3-d5ed-36f0-9449-781f17c124be",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 4 位用户注册后，额外获得 2429 金币。",
+        "rolled_value": 2429
+      },
+      "created_at": "2026-12-04T02:27:28.190Z"
+    },
+    {
+      "id": "5f7427f0-0ece-3ed4-a80e-eabf8220ff53",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 30 个回复时，奖励 891 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 891
+      },
+      "created_at": "2026-12-04T02:16:21.650Z"
+    },
+    {
+      "id": "d69cb583-f233-381f-92f7-21a78c6e66f9",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 15 个回复时，奖励 321 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 321
+      },
+      "created_at": "2026-12-04T02:13:48.531Z"
+    },
+    {
+      "id": "2848266e-dfbf-3e8c-a426-27967ce429d0",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 247 金币，毫不费劲。",
+        "rolled_value": 247
+      },
+      "created_at": "2026-12-04T02:12:02.679Z"
+    },
+    {
+      "id": "417eff02-7a3b-36cb-93ac-d382914b2be7",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 13 个回复时，奖励 210 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 210
+      },
+      "created_at": "2026-12-04T02:11:32.390Z"
+    },
+    {
+      "id": "045528e5-1967-36db-b9d8-6fde09a71fff",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 70 金币。",
+        "rolled_value": 70
+      },
+      "created_at": "2026-12-04T02:08:25.792Z"
+    },
+    {
+      "id": "c8393e8d-2cd1-39c9-90cd-2212a942e3f9",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +31%，收益多一点，花费也多一点。",
+        "rolled_value": 31
+      },
+      "created_at": "2026-12-04T02:02:41.815Z"
+    },
+    {
+      "id": "002f27e7-41b6-35a9-b5b2-b40ee71955dd",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 28 个可获得 2251–3000 金币。",
+        "rolled_value": 3000
+      },
+      "created_at": "2026-12-04T02:00:33.205Z"
+    },
+    {
+      "id": "3735ea44-969e-3470-8555-97fad02b9150",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 14 个回复时，奖励 213 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 213
+      },
+      "created_at": "2026-12-04T01:49:51.164Z"
+    },
+    {
+      "id": "2e5b9b86-9eff-3232-b90e-4dc87f21015b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 185 金币。",
+        "rolled_value": 185
+      },
+      "created_at": "2026-12-04T01:46:22.443Z"
+    },
+    {
+      "id": "73f9a92d-e3fd-3eac-8bda-2fff900954bd",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 158 金币。",
+        "rolled_value": 158
+      },
+      "created_at": "2026-12-04T01:41:20.552Z"
+    },
+    {
+      "id": "c3f016a4-5771-3669-bebe-fe5ec48f223d",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 103 金币。",
+        "rolled_value": 103
+      },
+      "created_at": "2026-12-04T01:40:49.118Z"
+    },
+    {
+      "id": "7909e645-d7bf-3399-9dfd-994450fc76ba",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 499 金币，不用客气。",
+        "rolled_value": 499
+      },
+      "created_at": "2026-12-04T01:30:31.318Z"
+    },
+    {
+      "id": "a9a9e353-8070-3f99-8ea7-a000872f420a",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 60%。",
+        "rolled_value": 60
+      },
+      "created_at": "2026-12-04T01:14:54.201Z"
+    },
+    {
+      "id": "5ce42cf4-87e1-352e-9486-c5be174e9685",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 17 个可获得 751–1500 金币。",
+        "rolled_value": 1500
+      },
+      "created_at": "2026-12-04T01:12:38.123Z"
+    },
+    {
+      "id": "70108267-efc3-39a8-bc05-ad69dd18f2f0",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 375 金币，毫不费劲。",
+        "rolled_value": 375
+      },
+      "created_at": "2026-12-04T01:08:50.347Z"
+    },
+    {
+      "id": "592d34a4-76ca-3c24-9fb0-0c271d70aed6",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 166 金币。",
+        "rolled_value": 166
+      },
+      "created_at": "2026-12-04T01:06:47.487Z"
+    },
+    {
+      "id": "d624e994-ec45-3312-a6a5-7810050b183f",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 71 金币。",
+        "rolled_value": 71
+      },
+      "created_at": "2026-12-04T00:59:13.983Z"
+    },
+    {
+      "id": "64457f89-a6b5-37a1-9a17-7a77fa2720ad",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 30 个可获得 2251–3000 金币。",
+        "rolled_value": 3000
+      },
+      "created_at": "2026-12-04T00:53:05.218Z"
+    },
+    {
+      "id": "9435db99-0e0b-31f5-bf87-7c632e2bdc9d",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 12 个回复时，奖励 178 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 178
+      },
+      "created_at": "2026-12-04T00:51:39.093Z"
+    },
+    {
+      "id": "b18cf558-ceaa-3ad6-8c0f-ee18c2b941e8",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 153 金币。",
+        "rolled_value": 153
+      },
+      "created_at": "2026-12-04T00:51:02.278Z"
+    },
+    {
+      "id": "423631c8-211a-3abd-bc96-403363c27453",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 114 金币。",
+        "rolled_value": 114
+      },
+      "created_at": "2026-12-04T00:48:42.131Z"
+    },
+    {
+      "id": "17dc13d1-2bcc-3b62-874d-9a02a6ce1ae9",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 13 个回复时，奖励 124 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 124
+      },
+      "created_at": "2026-12-04T00:47:24.384Z"
+    },
+    {
+      "id": "4b218999-dbab-3159-af7a-3ded5cc7da7b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +15%，收益多一点，花费也多一点。",
+        "rolled_value": 15
+      },
+      "created_at": "2026-12-04T00:36:58.640Z"
+    },
+    {
+      "id": "951a6b48-bc5f-306f-adc9-222e1e648a7f",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 19 个回复时，奖励 352 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 352
+      },
+      "created_at": "2026-12-04T00:35:22.273Z"
+    },
+    {
+      "id": "1b1cb5d9-9746-319a-85d5-2ab8644701db",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 627 金币，不用客气。",
+        "rolled_value": 627
+      },
+      "created_at": "2026-12-04T00:35:18.061Z"
+    },
+    {
+      "id": "ff146793-3c48-3d00-8194-5a26adba3d13",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 65 金币。",
+        "rolled_value": 65
+      },
+      "created_at": "2026-12-04T00:31:00.757Z"
+    },
+    {
+      "id": "0e4e36d6-4cdf-3a03-8c15-e08bcb1aac51",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 26 个回复时，奖励 574 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 574
+      },
+      "created_at": "2026-12-04T00:22:08.391Z"
+    },
+    {
+      "id": "346e1237-2c1a-368d-8ea2-f4cd0ed0f9f9",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 15 个回复时，奖励 433 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 433
+      },
+      "created_at": "2026-12-03T23:57:51.532Z"
+    },
+    {
+      "id": "c3f97d41-4755-3aa2-9ffc-8b71c5e8eb5e",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 105 金币。",
+        "rolled_value": 105
+      },
+      "created_at": "2026-12-03T22:30:29.136Z"
+    },
+    {
+      "id": "64baf1f2-c938-3f2c-b908-7624ef90b179",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +40%，收益多一点，花费也多一点。",
+        "rolled_value": 40
+      },
+      "created_at": "2026-12-03T20:07:22.658Z"
+    },
+    {
+      "id": "509ff915-8be5-361c-93f5-6f994d285027",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 197 金币。",
+        "rolled_value": 197
+      },
+      "created_at": "2026-12-03T16:46:05.850Z"
+    },
+    {
+      "id": "79262560-1583-3898-8b3c-5e99f7bc4c45",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 146 金币。",
+        "rolled_value": 146
+      },
+      "created_at": "2026-12-03T16:31:04.854Z"
+    },
+    {
+      "id": "4ed9669d-8e73-37df-ab4a-8c715e42640c",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 13 个可获得 1–750 金币。",
+        "rolled_value": 750
+      },
+      "created_at": "2026-12-03T16:04:11.907Z"
+    },
+    {
+      "id": "5cb3b0b7-2853-36d1-9d9c-6e7805cc5a6c",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 245 金币，毫不费劲。",
+        "rolled_value": 245
+      },
+      "created_at": "2026-12-03T16:02:56.219Z"
+    },
+    {
+      "id": "f14374e1-e206-367a-85d4-e683fd24da6d",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 3 位用户注册后，额外获得 1076 金币。",
+        "rolled_value": 1076
+      },
+      "created_at": "2026-12-03T15:29:37.041Z"
+    },
+    {
+      "id": "7b3eb523-8b0f-34ea-87ba-54487ad3d65b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 111 金币。",
+        "rolled_value": 111
+      },
+      "created_at": "2026-12-03T13:24:54.361Z"
+    },
+    {
+      "id": "8d69ac06-9e32-33ca-95d8-367791efff5c",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 16 个回复时，奖励 427 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 427
+      },
+      "created_at": "2026-12-03T13:11:40.511Z"
+    },
+    {
+      "id": "4ce38a06-b4b5-3c1a-9be2-c459dfbbe537",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 80 金币。",
+        "rolled_value": 80
+      },
+      "created_at": "2026-12-03T12:41:54.559Z"
+    },
+    {
+      "id": "30f0a32b-52eb-331c-a6c6-0ecf5d8e11d5",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 88 金币。",
+        "rolled_value": 88
+      },
+      "created_at": "2026-12-03T09:56:53.366Z"
+    },
+    {
+      "id": "469dc6ac-4f08-32a5-8d47-96d85156c1f3",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 3 位用户注册后，额外获得 1261 金币。",
+        "rolled_value": 1261
+      },
+      "created_at": "2026-12-03T09:48:58.352Z"
+    },
+    {
+      "id": "34b70d4f-4920-3360-86b5-33556cf2bbfa",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 51 金币。",
+        "rolled_value": 51
+      },
+      "created_at": "2026-12-03T09:44:12.409Z"
+    },
+    {
+      "id": "7807522a-fff6-317d-ae7f-fe40d5c2b952",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 58 金币。",
+        "rolled_value": 58
+      },
+      "created_at": "2026-12-03T08:54:56.294Z"
+    },
+    {
+      "id": "569a9e07-3888-3d79-bcd6-0cbe77955c10",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "reward_pool_gain_multiple",
+        "event_name": "金币池！",
+        "event_title": "金币池命中时获得的金币增加 2 倍。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T08:20:56.949Z"
+    },
+    {
+      "id": "dc2d6fb8-8a18-348b-a11c-b9755ea2a052",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 20 个回复时，奖励 427 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 427
+      },
+      "created_at": "2026-12-03T07:47:00.587Z"
+    },
+    {
+      "id": "cf530936-2daa-37c7-860a-0f335f210725",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +32%，收益多一点，花费也多一点。",
+        "rolled_value": 32
+      },
+      "created_at": "2026-12-03T06:00:24.680Z"
+    },
+    {
+      "id": "172f784c-d56e-397f-a966-4ee7a4afd3a4",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 566 金币，不用客气。",
+        "rolled_value": 566
+      },
+      "created_at": "2026-12-03T05:47:38.737Z"
+    },
+    {
+      "id": "5fc153d2-d6ff-37ea-a871-c7f78fba4e98",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "金币回收计划 D 执行，被回收了 359 金币，不总是好运呢。",
+        "rolled_value": 359
+      },
+      "created_at": "2026-12-03T05:18:42.939Z"
+    },
+    {
+      "id": "2440db10-4147-376f-b8a2-8902d9200740",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 57 金币。",
+        "rolled_value": 57
+      },
+      "created_at": "2026-12-03T04:09:57.553Z"
+    },
+    {
+      "id": "78a807c2-f84b-3ad9-9c49-f92157d4c508",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 62 金币。",
+        "rolled_value": 62
+      },
+      "created_at": "2026-12-03T03:41:46.907Z"
+    },
+    {
+      "id": "8a6a2bdf-cbe9-3113-aa22-959a90a9c34f",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 186 金币。",
+        "rolled_value": 186
+      },
+      "created_at": "2026-12-03T03:37:48.649Z"
+    },
+    {
+      "id": "03757fe4-17e4-3bc6-86a7-584ac757aa9c",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 14 个回复时，奖励 217 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 217
+      },
+      "created_at": "2026-12-03T03:37:23.685Z"
+    },
+    {
+      "id": "675b3573-b00a-33f8-be75-c982770b4401",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 367 金币，毫不费劲。",
+        "rolled_value": 367
+      },
+      "created_at": "2026-12-03T02:38:15.528Z"
+    },
+    {
+      "id": "7dc60e35-d5f1-397e-9cb7-97c1c0fb5df7",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 59%。",
+        "rolled_value": 59
+      },
+      "created_at": "2026-12-03T02:30:31.119Z"
+    },
+    {
+      "id": "04011d3a-6a3e-34f8-a338-938c242e3463",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -33%，收益少一点，花费也少一点。",
+        "rolled_value": -33
+      },
+      "created_at": "2026-12-03T02:24:16.718Z"
+    },
+    {
+      "id": "2bfe486b-8cb7-30a0-8801-39cef6061f31",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 90 金币。",
+        "rolled_value": 90
+      },
+      "created_at": "2026-12-03T02:23:03.981Z"
+    },
+    {
+      "id": "742efe6e-6c76-38a2-ae0c-43a5c2d72b9c",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 731 金币，不用客气。",
+        "rolled_value": 731
+      },
+      "created_at": "2026-12-03T02:16:55.361Z"
+    },
+    {
+      "id": "bc07e749-0318-3cc5-a0a2-78d0ed4ed177",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "capybara_badge",
+        "event_name": "卡皮巴拉",
+        "event_title": "恭喜恭喜，卡皮巴拉空降成功，今天开始，情绪更稳定！",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T02:11:01.778Z"
+    },
+    {
+      "id": "3287e2ef-2490-35c9-bb63-b883a02977d9",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +38%，收益多一点，花费也多一点。",
+        "rolled_value": 38
+      },
+      "created_at": "2026-12-03T02:09:14.096Z"
+    },
+    {
+      "id": "507024a0-e857-3521-b4af-77794527c937",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "avatar_flip",
+        "event_name": "颠倒了！",
+        "event_title": "你的头像将在 24 小时内翻转显示。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T02:08:40.531Z"
+    },
+    {
+      "id": "08fcf4c0-c757-3bb9-bcae-434be180cb2b",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 152 金币。",
+        "rolled_value": 152
+      },
+      "created_at": "2026-12-03T02:06:41.827Z"
+    },
+    {
+      "id": "1afbead0-1b0e-3da1-b95f-b29806b7a00f",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 186 金币。",
+        "rolled_value": 186
+      },
+      "created_at": "2026-12-03T02:01:40.161Z"
+    },
+    {
+      "id": "6e09f5cd-3a9a-3061-bedd-e070a2bd4f06",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 376 金币，毫不费劲。",
+        "rolled_value": 376
+      },
+      "created_at": "2026-12-03T01:54:58.345Z"
+    },
+    {
+      "id": "43849d8d-acbc-388f-b0dd-33b22535c5dd",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "chaos_badge",
+        "event_name": "混沌",
+        "event_title": "质变-混沌，你获得了混沌徽章。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T01:50:35.827Z"
+    },
+    {
+      "id": "eed6ff53-d62c-39d3-8f10-866237776b4d",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "fixed_text_cost",
+        "event_name": "妙笔生花",
+        "event_title": "发帖和评论的金币费用固定为 2 金币。",
+        "rolled_value": 2
+      },
+      "created_at": "2026-12-03T01:44:49.517Z"
+    },
+    {
+      "id": "caf13cf3-ccde-3fbf-ae84-4f73cb219fd5",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 16 个回复时，奖励 312 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 312
+      },
+      "created_at": "2026-12-03T01:44:22.347Z"
+    },
+    {
+      "id": "4827e46e-da10-331b-b5e0-4a6e62c6d00d",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_penalty",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 -15%，收益少一点，花费也少一点。",
+        "rolled_value": -15
+      },
+      "created_at": "2026-12-03T01:42:43.038Z"
+    },
+    {
+      "id": "fdb9d9ec-746f-317c-a2c0-8c6190d21dca",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 14 个可获得 1–750 金币。",
+        "rolled_value": 750
+      },
+      "created_at": "2026-12-03T01:40:10.481Z"
+    },
+    {
+      "id": "979e55f6-cff0-3e15-b69e-64454781232f",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "avatar_shrink_purple",
+        "event_code": "avatar_shrink",
+        "event_name": "缩小灯",
+        "event_title": "你的头像将在 24 小时内缩小 60%。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T01:40:02.693Z"
+    },
+    {
+      "id": "fdf3c412-3d2b-3de2-9c23-b064a4ebe70b",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "avatar_aura",
+        "event_name": "闪闪光环",
+        "event_title": "你的头像将闪耀彩虹光环。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T01:34:43.426Z"
+    },
+    {
+      "id": "38b4e075-762b-3d49-bb93-9ff3b232488b",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 89 金币。",
+        "rolled_value": 89
+      },
+      "created_at": "2026-12-03T01:32:52.107Z"
+    },
+    {
+      "id": "afd6af2f-13d6-3bbd-9a3b-14b7b190147c",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "fixed_text_cost",
+        "event_name": "妙笔生花",
+        "event_title": "发帖和评论的金币费用固定为 1 金币。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T01:32:35.120Z"
+    },
+    {
+      "id": "baa9803b-267d-364f-8605-ecd59f488399",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 137 金币。",
+        "rolled_value": 137
+      },
+      "created_at": "2026-12-03T01:30:16.950Z"
+    },
+    {
+      "id": "e07d010d-a018-37aa-a629-45d08f3b9f05",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "avatar_zoom_gold",
+        "event_code": "avatar_zoom",
+        "event_name": "放大镜",
+        "event_title": "在 24 小时内，你的头像将在鼠标移上去时会像放大镜一样等比例放大显示。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T01:28:21.695Z"
+    },
+    {
+      "id": "4efb02d7-8784-3edb-9261-8b847b21d7d8",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 101 金币。",
+        "rolled_value": 101
+      },
+      "created_at": "2026-12-03T01:27:32.344Z"
+    },
+    {
+      "id": "b19349fc-d4f2-38a9-b610-fcd81966bb7e",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +36%，收益多一点，花费也多一点。",
+        "rolled_value": 36
+      },
+      "created_at": "2026-12-03T01:25:36.105Z"
+    },
+    {
+      "id": "35dcc20b-aa9e-32a3-9ba6-7a976fbfe776",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 112 金币。",
+        "rolled_value": 112
+      },
+      "created_at": "2026-12-03T01:21:57.674Z"
+    },
+    {
+      "id": "290da09d-4e62-3787-9415-0ea84ab1acc5",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 B，上缴 196 金币。",
+        "rolled_value": 196
+      },
+      "created_at": "2026-12-03T01:21:33.412Z"
+    },
+    {
+      "id": "9874de7a-3ad9-3ccb-b160-dae386fe7879",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 24 个回复时，奖励 751 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 751
+      },
+      "created_at": "2026-12-03T01:19:56.183Z"
+    },
+    {
+      "id": "24f89c06-5abe-3367-9737-08fd4562646c",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 C，上缴 268 金币。",
+        "rolled_value": 268
+      },
+      "created_at": "2026-12-03T01:17:09.366Z"
+    },
+    {
+      "id": "fff0adf6-285f-3856-aea1-077a80e6066c",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 29 个可获得 2251–3000 金币。",
+        "rolled_value": 3000
+      },
+      "created_at": "2026-12-03T01:15:18.782Z"
+    },
+    {
+      "id": "088ea03d-af20-33cb-8bfc-19769db14990",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 205 金币，毫不费劲。",
+        "rolled_value": 205
+      },
+      "created_at": "2026-12-03T01:11:45.481Z"
+    },
+    {
+      "id": "b189def1-d87b-394d-b606-dc56e2bcc2a7",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "bronze",
+        "event_code": "avatar_transparent",
+        "event_name": "透明了！",
+        "event_title": "你的头像将在 24 小时内变透明。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T01:10:04.257Z"
+    },
+    {
+      "id": "43b6743d-2f7c-3397-a093-c2fbf62952bb",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 211 金币，毫不费劲。",
+        "rolled_value": 211
+      },
+      "created_at": "2026-12-03T01:09:54.039Z"
+    },
+    {
+      "id": "7f67dbc2-b970-3d59-b415-186146e528a8",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "avatar_dodge_gold",
+        "event_code": "avatar_dodge",
+        "event_name": "躲开我",
+        "event_title": "生效期间，头像被点击时会躲开鼠标。别碰我，我正在思考。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T01:09:53.312Z"
+    },
+    {
+      "id": "d3a5d8ff-4869-3e27-8ede-0636f1b515f3",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "fixed_text_cost",
+        "event_name": "妙笔生花",
+        "event_title": "发帖和评论的金币费用固定为 6 金币。",
+        "rolled_value": 6
+      },
+      "created_at": "2026-12-03T01:07:15.142Z"
+    },
+    {
+      "id": "37538145-2c0d-37ae-955e-f4e6e590e345",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 296 金币，毫不费劲。",
+        "rolled_value": 296
+      },
+      "created_at": "2026-12-03T01:07:12.747Z"
+    },
+    {
+      "id": "f7601801-dd52-3ebb-96ff-a95003559a50",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 39%。",
+        "rolled_value": 39
+      },
+      "created_at": "2026-12-03T01:06:57.963Z"
+    },
+    {
+      "id": "ddd02d60-c797-32d2-9e35-03a13929e12d",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +9%，收益多一点，花费也多一点。",
+        "rolled_value": 9
+      },
+      "created_at": "2026-12-03T01:03:18.717Z"
+    },
+    {
+      "id": "80d6cc88-206f-3fc3-a0ef-82c185587ed0",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 91 金币。",
+        "rolled_value": 91
+      },
+      "created_at": "2026-12-03T01:03:15.957Z"
+    },
+    {
+      "id": "0f0c5884-281d-3fd5-a9b2-82127374931d",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 99 金币。",
+        "rolled_value": 99
+      },
+      "created_at": "2026-12-03T01:02:57.965Z"
+    },
+    {
+      "id": "c4b23b7a-1bc4-3a7d-ae49-d2c234305cf5",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 11 个回复时，奖励 188 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 188
+      },
+      "created_at": "2026-12-03T01:02:47.442Z"
+    },
+    {
+      "id": "55c501cf-ca9c-35e3-9fbe-dc2960fdccb6",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "single_hit_wonder",
+        "event_name": "命中！",
+        "event_title": "命中！生效期间发布评论不消耗金币。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T01:02:11.628Z"
+    },
+    {
+      "id": "2df75797-5ad8-33d6-a6a2-33587e6b3eea",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 341 金币，毫不费劲。",
+        "rolled_value": 341
+      },
+      "created_at": "2026-12-03T01:00:59.929Z"
+    },
+    {
+      "id": "1a929fa7-d054-3133-9321-2259b466a9e7",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 117 金币。",
+        "rolled_value": 117
+      },
+      "created_at": "2026-12-03T01:00:51.889Z"
+    },
+    {
+      "id": "9c1bef96-2f37-34d6-9014-f39ee7f0cb2e",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 106 金币。",
+        "rolled_value": 106
+      },
+      "created_at": "2026-12-03T01:00:42.104Z"
+    },
+    {
+      "id": "0165d788-9794-386d-9a07-2ea0c0d75465",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 27 个回复时，奖励 908 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 908
+      },
+      "created_at": "2026-12-03T00:59:41.085Z"
+    },
+    {
+      "id": "7d46a46b-f6b3-3505-b7b2-22c9a92b5462",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 73 金币。",
+        "rolled_value": 73
+      },
+      "created_at": "2026-12-03T00:53:56.254Z"
+    },
+    {
+      "id": "4964b335-09d8-3642-afe8-fae03e87209a",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "badge_drop_lock",
+        "event_name": "回归起点",
+        "event_title": "当前佩戴的徽章失控掉落且下次开启潘多拉盒子前无法佩戴；期间金币收益 +30%、金币支出 -30%、经验获得 +30%。",
+        "rolled_value": 0
+      },
+      "created_at": "2026-12-03T00:47:03.641Z"
+    },
+    {
+      "id": "c00a802f-3f54-388e-a70f-f14ae53775f5",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 50%。",
+        "rolled_value": 50
+      },
+      "created_at": "2026-12-03T00:46:03.929Z"
+    },
+    {
+      "id": "e55f6de7-877b-3a02-9d52-96e086f3e72f",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 199 金币。",
+        "rolled_value": 199
+      },
+      "created_at": "2026-12-03T00:39:59.819Z"
+    },
+    {
+      "id": "ec5f5ffa-2164-3cd9-baf1-71ee701d36a0",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "reward_pool_never_win",
+        "event_name": "无缘金币池",
+        "event_title": "金币池将不会触发中奖。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T00:37:57.148Z"
+    },
+    {
+      "id": "5c2835b9-19fe-34ea-9a3f-58cd2c95a661",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "fixed_text_cost",
+        "event_name": "妙笔生花",
+        "event_title": "发帖和评论的金币费用固定为 4 金币。",
+        "rolled_value": 4
+      },
+      "created_at": "2026-12-03T00:35:42.880Z"
+    },
+    {
+      "id": "8a2d675b-e456-355e-9a79-a40e901821f5",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "bronze",
+        "event_code": "avatar_mosaic",
+        "event_name": "模模糊糊",
+        "event_title": "你的头像将会变得模模糊糊，看不清楚，嘿嘿。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-03T00:35:07.655Z"
+    },
+    {
+      "id": "ec9e011c-80cc-34fe-b653-60fd823d8571",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 150 金币。",
+        "rolled_value": 150
+      },
+      "created_at": "2026-12-03T00:32:58.579Z"
+    },
+    {
+      "id": "d20d76f5-19a7-3f94-b4c8-8127b09b81a0",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "comment_min_length",
+        "event_name": "多说多写",
+        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
+        "rolled_value": 10
+      },
+      "created_at": "2026-12-03T00:31:28.882Z"
+    },
+    {
+      "id": "cc8e17e9-7d65-32dd-8897-9dd190c1bf79",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "reward_pool_gain_multiple",
+        "event_name": "金币池！",
+        "event_title": "金币池命中时获得的金币增加 4 倍。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-03T00:29:33.504Z"
+    },
+    {
+      "id": "81942e95-e11f-3eff-94e4-837bfc44b9b7",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 18 个回复时，奖励 352 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 352
+      },
+      "created_at": "2026-12-03T00:25:36.302Z"
+    },
+    {
+      "id": "537ac798-339b-3c02-bc37-53d9a785000e",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 119 金币。",
+        "rolled_value": 119
+      },
+      "created_at": "2026-12-03T00:15:43.708Z"
+    },
+    {
+      "id": "bc1768c1-6c84-3b60-a9f4-5fce6d9e6935",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 18 个回复时，奖励 460 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 460
+      },
+      "created_at": "2026-12-02T23:59:37.941Z"
+    },
+    {
+      "id": "61f12680-d39f-38f4-b774-b05c4434eea7",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 66 金币。",
+        "rolled_value": 66
+      },
+      "created_at": "2026-12-02T23:49:00.457Z"
+    },
+    {
+      "id": "abb28dea-5a24-3c31-af87-78e6e0874043",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "card_declined",
+        "event_name": "拒付",
+        "event_title": "生效期间，每次扣除金币有 30% 的概率整笔不扣。",
+        "rolled_value": 30
+      },
+      "created_at": "2026-12-02T23:48:50.129Z"
+    },
+    {
+      "id": "78749c90-8cd4-3978-840d-61dfcf8c7385",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 43%。",
+        "rolled_value": 43
+      },
+      "created_at": "2026-12-02T23:26:15.651Z"
+    },
+    {
+      "id": "cf153c2d-1604-3b60-b0e3-726d2d348d48",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple_bonus",
+        "event_code": "coin_modifier_percent",
+        "event_name": "金币升降机",
+        "event_title": "大部分金币变动 +35%，收益多一点，花费也多一点。",
+        "rolled_value": 35
+      },
+      "created_at": "2026-12-02T23:00:39.799Z"
+    },
+    {
+      "id": "31f61181-950e-3adc-b10c-74c45a95cc29",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_invite_register",
+        "event_name": "招募行动",
+        "event_title": "邀请 16 位用户注册后，额外获得 3727 金币。",
+        "rolled_value": 3727
+      },
+      "created_at": "2026-12-02T22:24:38.710Z"
+    },
+    {
+      "id": "1244e7b6-191e-326b-8782-aac322cada26",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "avatar_spin_gold",
+        "event_code": "avatar_spin",
+        "event_name": "风车",
+        "event_title": "你的头像将在 24 小时内在鼠标移动过去时会像风车一样旋转。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-02T22:17:12.560Z"
+    },
+    {
+      "id": "9560d682-2c1e-3ad0-8fe6-99828b367590",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 176 金币。",
+        "rolled_value": 176
+      },
+      "created_at": "2026-12-02T16:59:49.168Z"
+    },
+    {
+      "id": "5137dd86-bdfd-37b7-98f6-66dccf79352c",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_lose_flat",
+        "event_name": "金币回收计划 X",
+        "event_title": "执行金币回收计划 A，上缴 143 金币。",
+        "rolled_value": 143
+      },
+      "created_at": "2026-12-02T16:41:29.906Z"
+    },
+    {
+      "id": "12e8c62d-4cba-3da7-9e58-c22f9510a058",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 18 个可获得 751–1500 金币。",
+        "rolled_value": 1500
+      },
+      "created_at": "2026-12-02T16:06:01.551Z"
+    },
+    {
+      "id": "2db94ca7-e6e6-385d-a022-ff5177f6a614",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "silver",
+        "event_code": "avatar_gif_animate",
+        "event_name": "动起来！",
+        "event_title": "你的GIF头像会直接动起来。如果你没有权限上传GIF头像，那你可以直接上传。",
+        "rolled_value": 1
+      },
+      "created_at": "2026-12-02T16:05:57.273Z"
+    },
+    {
+      "id": "0e7dd9da-a4e2-3bc9-85f6-64c2f7f6ed37",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "在金币雨中获得 252 金币，毫不费劲。",
+        "rolled_value": 252
+      },
+      "created_at": "2026-12-02T16:01:59.204Z"
+    },
+    {
+      "id": "a5015fa2-458e-3dde-87b2-0676dc0b23a6",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "comment_custom_emoji_required",
+        "event_name": "小表情",
+        "event_title": "回复必须带上本站自定义表情。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-02T14:48:18.064Z"
+    },
+    {
+      "id": "c6060c14-1bfb-313d-a64c-e260ebe25164",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 189 金币。",
+        "rolled_value": 189
+      },
+      "created_at": "2026-12-02T13:01:09.648Z"
+    },
+    {
+      "id": "70a209f4-4596-3301-a697-a35e1bdc81d1",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 76 金币。",
+        "rolled_value": 76
+      },
+      "created_at": "2026-12-02T12:24:36.375Z"
+    },
+    {
+      "id": "f9d8ec94-493d-3389-978f-20353faccaa2",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "task_collect_clown",
+        "event_name": "小丑收集",
+        "event_title": "发帖或评论时有概率获得 🤡，集齐 23 个可获得 1501–2250 金币。",
+        "rolled_value": 2250
+      },
+      "created_at": "2026-12-02T12:22:22.551Z"
+    },
+    {
+      "id": "894c2728-9403-3c86-b506-0c15625ef101",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_bonus",
+        "event_code": "makeup_discount",
+        "event_name": "缝缝补补",
+        "event_title": "补签的金币消耗将减少 54%。",
+        "rolled_value": 54
+      },
+      "created_at": "2026-12-02T12:06:27.801Z"
+    },
+    {
+      "id": "555b9b2c-084c-3381-9497-3a372e0664cc",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 11 个回复时，奖励 102 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 102
+      },
+      "created_at": "2026-12-02T11:21:22.781Z"
+    },
+    {
+      "id": "0d9a7ecb-d0f5-3803-8b48-b91fb437cb4a",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver_penalty",
+        "event_code": "coin_gain_reduce_percent",
+        "event_name": "减速！",
+        "event_title": "减速！大部分获得金币减少 50%，但这个事情有可能失效。",
+        "rolled_value": -50
+      },
+      "created_at": "2026-12-02T11:08:49.058Z"
+    },
+    {
+      "id": "86ae1048-f242-308c-beae-9baf6470699a",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "reward_pool_gain_multiple",
+        "event_name": "金币池！",
+        "event_title": "金币池命中时获得的金币增加 3 倍。",
+        "rolled_value": null
+      },
+      "created_at": "2026-12-02T11:00:46.835Z"
+    },
+    {
+      "id": "07bcaaf5-9ace-32fe-b3ff-5b4dc7e5f980",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 658 金币，不用客气。",
+        "rolled_value": 658
+      },
+      "created_at": "2026-12-02T06:15:47.517Z"
+    },
+    {
+      "id": "7066e55a-51f1-3fd2-a439-9d314619c617",
+      "payload": {
+        "rarity": "silver",
+        "tier_code": "silver",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "手气不错，获得 168 金币。",
+        "rolled_value": 168
+      },
+      "created_at": "2026-12-02T04:41:27.613Z"
+    },
+    {
+      "id": "8259f4f1-c963-3253-bcb6-c8e615306e3d",
+      "payload": {
+        "rarity": "gold",
+        "tier_code": "gold",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 24 个回复时，奖励 603 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 603
+      },
+      "created_at": "2026-12-02T04:18:17.577Z"
+    },
+    {
+      "id": "649a16c6-f35e-3594-8ba8-cf53a79af905",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "task_post_two_replies",
+        "event_name": "关键输出",
+        "event_title": "生效时发布的第一个帖子，获得 12 个回复时，奖励 104 金币。ps: 不可发帖求回复😁。",
+        "rolled_value": 104
+      },
+      "created_at": "2026-12-02T02:58:00.030Z"
+    },
+    {
+      "id": "137357a3-915e-3a91-85c1-f8e14ad32ddf",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 565 金币，不用客气。",
+        "rolled_value": 565
+      },
+      "created_at": "2026-12-02T02:49:15.853Z"
+    },
+    {
+      "id": "b078176c-a120-3144-af8a-7aab42611ba5",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 507 金币，不用客气。",
+        "rolled_value": 507
+      },
+      "created_at": "2026-12-02T02:30:59.672Z"
+    },
+    {
+      "id": "d1cab6ce-56a3-39af-bef6-46702b61a2f1",
+      "payload": {
+        "rarity": "bronze",
+        "tier_code": "bronze",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "小小金币雨，获得 54 金币。",
+        "rolled_value": 54
+      },
+      "created_at": "2026-12-02T02:05:00.735Z"
+    },
+    {
+      "id": "c12515e5-e4e2-35bb-8076-ffa71a41a77d",
+      "payload": {
+        "rarity": "purple",
+        "tier_code": "purple",
+        "event_code": "coin_gain_flat",
+        "event_name": "金币雨",
+        "event_title": "获得 485 金币，不用客气。",
+        "rolled_value": 485
+      },
+      "created_at": "2026-12-02T02:02:40.631Z"
+    },
     {
       "id": "68d16f8d-3f39-4079-b491-4c6e331a6d07",
       "payload": {
@@ -30,19 +2346,6 @@
       "created_at": "2026-10-21T00:02:00.041Z"
     },
     {
-      "id": "8dbd32d2-6432-41fa-a092-fbe6bb7e5b91",
-      "payload": {
-        "rarity": "purple",
-        "message": "动起来！：你的GIF头像会直接动起来。如果你没有权限上传GIF头像，那你可以直接上传。",
-        "tier_code": "silver",
-        "event_code": "avatar_gif_animate",
-        "event_name": "动起来！",
-        "event_title": "你的GIF头像会直接动起来。如果你没有权限上传GIF头像，那你可以直接上传。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-10-20T00:33:00.124Z"
-    },
-    {
       "id": "85629793-04c3-462e-8807-a0a8713aa943",
       "payload": {
         "rarity": "bronze",
@@ -56,19 +2359,6 @@
       "created_at": "2026-10-18T16:06:00.034Z"
     },
     {
-      "id": "65523521-4c2d-4da9-aaa1-060aee5d8984",
-      "payload": {
-        "rarity": "bronze",
-        "message": "金币雨：小小金币雨，获得 62 金币。",
-        "tier_code": "bronze",
-        "event_code": "coin_gain_flat",
-        "event_name": "金币雨",
-        "event_title": "小小金币雨，获得 62 金币。",
-        "rolled_value": 62
-      },
-      "created_at": "2026-10-18T00:35:00.047Z"
-    },
-    {
       "id": "8a0e132c-2d06-4887-8ac5-98a38be018f7",
       "payload": {
         "rarity": "silver",
@@ -80,32 +2370,6 @@
         "rolled_value": -17
       },
       "created_at": "2026-10-16T16:02:00.022Z"
-    },
-    {
-      "id": "3b2679c3-9b07-40b9-83ce-94068f38d13e",
-      "payload": {
-        "rarity": "bronze",
-        "message": "金币升降机：大部分金币变动 +7%，收益多一点，花费也多一点。",
-        "tier_code": "bronze_bonus",
-        "event_code": "coin_modifier_percent",
-        "event_name": "金币升降机",
-        "event_title": "大部分金币变动 +7%，收益多一点，花费也多一点。",
-        "rolled_value": 7
-      },
-      "created_at": "2026-10-15T16:14:00.011Z"
-    },
-    {
-      "id": "1f605adf-becb-4f6d-a5f6-72ede5e00b09",
-      "payload": {
-        "rarity": "gold",
-        "message": "金币雨：在金币雨中获得 367 金币，毫不费劲。",
-        "tier_code": "gold",
-        "event_code": "coin_gain_flat",
-        "event_name": "金币雨",
-        "event_title": "在金币雨中获得 367 金币，毫不费劲。",
-        "rolled_value": 367
-      },
-      "created_at": "2026-10-14T16:06:48.736Z"
     },
     {
       "id": "15df79ba-03b6-4096-936a-b44019481c3d",
@@ -147,97 +2411,6 @@
       "created_at": "2026-10-12T00:31:00.008Z"
     },
     {
-      "id": "e9be8fca-968b-4dd0-8e9e-236a96137354",
-      "payload": {
-        "rarity": "purple",
-        "message": "金币升降机：大部分金币变动 +40%，收益多一点，花费也多一点。",
-        "tier_code": "purple_bonus",
-        "event_code": "coin_modifier_percent",
-        "event_name": "金币升降机",
-        "event_title": "大部分金币变动 +40%，收益多一点，花费也多一点。",
-        "rolled_value": 40
-      },
-      "created_at": "2026-10-11T02:42:46.791Z"
-    },
-    {
-      "id": "e6be29fe-078b-4dd8-afc1-dbdab4e967da",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-10-10T00:33:00.012Z"
-    },
-    {
-      "id": "c29da7dc-e492-4e5c-bc04-2566c46d9b5e",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-10-09T00:27:20.287Z"
-    },
-    {
-      "id": "66d26263-dd5e-438a-afa4-09d3e2e722b9",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-10-08T00:25:00.057Z"
-    },
-    {
-      "id": "b8faeca5-1d48-499a-b698-b36e04307e1a",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-10-06T23:38:34.744Z"
-    },
-    {
-      "id": "f692e0a1-2c93-4162-afff-04bd90f4fab7",
-      "payload": {
-        "rarity": "purple",
-        "message": "妙笔生花：发帖和评论的金币费用固定为 1 金币。",
-        "tier_code": "purple",
-        "event_code": "fixed_text_cost",
-        "event_name": "妙笔生花",
-        "event_title": "发帖和评论的金币费用固定为 1 金币。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-10-05T17:26:00.011Z"
-    },
-    {
-      "id": "5064a103-13f6-4b5b-a4cc-98f3aff72786",
-      "payload": {
-        "rarity": "gold",
-        "message": "模模糊糊：你的头像将会变得模模糊糊，看不清楚，嘿嘿。",
-        "tier_code": "bronze",
-        "event_code": "avatar_mosaic",
-        "event_name": "模模糊糊",
-        "event_title": "你的头像将会变得模模糊糊，看不清楚，嘿嘿。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-10-05T14:55:00.027Z"
-    },
-    {
       "id": "51de10bd-c696-4602-8c54-83c843a0a9c5",
       "payload": {
         "rarity": "bronze",
@@ -249,19 +2422,6 @@
         "rolled_value": 82
       },
       "created_at": "2026-10-04T06:40:00.086Z"
-    },
-    {
-      "id": "fcc649ea-fe93-428f-837a-c69160e7ee6e",
-      "payload": {
-        "rarity": "gold",
-        "message": "透明了！：你的头像将在 24 小时内变透明。",
-        "tier_code": "bronze",
-        "event_code": "avatar_transparent",
-        "event_name": "透明了！",
-        "event_title": "你的头像将在 24 小时内变透明。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-10-03T02:09:00.013Z"
     },
     {
       "id": "d4d3deb1-9af3-4b56-8153-7b4c7c1420ef",
@@ -290,32 +2450,6 @@
       "created_at": "2026-09-30T17:18:00.013Z"
     },
     {
-      "id": "63e35d63-6a88-4fa5-88d0-840900ac79de",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-09-29T16:11:00.015Z"
-    },
-    {
-      "id": "b017cb50-9506-4928-bc5e-347a6669fae4",
-      "payload": {
-        "rarity": "gold",
-        "message": "多说多写：评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "tier_code": "gold",
-        "event_code": "comment_min_length",
-        "event_name": "多说多写",
-        "event_title": "评论回复只能输入 10 个字以上。有失有得，生效期间，评论不扣除金币。",
-        "rolled_value": 10
-      },
-      "created_at": "2026-09-28T16:14:57.780Z"
-    },
-    {
       "id": "9e6d3b57-194b-4d0f-8fa7-cf3a05c01eab",
       "payload": {
         "rarity": "purple",
@@ -327,58 +2461,6 @@
         "rolled_value": 2
       },
       "created_at": "2026-09-28T01:39:00.020Z"
-    },
-    {
-      "id": "5c2e7e59-3388-4a93-b921-75b83827e646",
-      "payload": {
-        "rarity": "purple",
-        "message": "缩小灯：你的头像将在 24 小时内缩小 60%。",
-        "tier_code": "avatar_shrink_purple",
-        "event_code": "avatar_shrink",
-        "event_name": "缩小灯",
-        "event_title": "你的头像将在 24 小时内缩小 60%。",
-        "rolled_value": null
-      },
-      "created_at": "2026-09-27T06:44:00.014Z"
-    },
-    {
-      "id": "58cf1067-f51a-4bd5-a4e4-8c780bc5d137",
-      "payload": {
-        "rarity": "silver",
-        "message": "无缘金币池：金币池将不会触发中奖。",
-        "tier_code": "silver",
-        "event_code": "reward_pool_never_win",
-        "event_name": "无缘金币池",
-        "event_title": "金币池将不会触发中奖。",
-        "rolled_value": null
-      },
-      "created_at": "2026-09-26T13:13:53.939Z"
-    },
-    {
-      "id": "8f636f84-78f5-4dd6-8908-419e1f7085e2",
-      "payload": {
-        "rarity": "gold",
-        "message": "透明了！：你的头像将在 24 小时内变透明。",
-        "tier_code": "bronze",
-        "event_code": "avatar_transparent",
-        "event_name": "透明了！",
-        "event_title": "你的头像将在 24 小时内变透明。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-09-25T13:29:00.036Z"
-    },
-    {
-      "id": "e3b4cc30-1faa-4f6d-9c8b-302ac01e7d6b",
-      "payload": {
-        "rarity": "gold",
-        "message": "透明了！：你的头像将在 24 小时内变透明。",
-        "tier_code": "bronze",
-        "event_code": "avatar_transparent",
-        "event_name": "透明了！",
-        "event_title": "你的头像将在 24 小时内变透明。",
-        "rolled_value": 1
-      },
-      "created_at": "2026-09-24T00:29:00.022Z"
     },
     {
       "id": "2be152f7-3077-4427-98c8-8aea5324f4c1",

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "2Libra 图鉴 · 徽章图鉴",
   "short_name": "2Libra 图鉴",
-  "description": "查询 2Libra 徽章等级、获取条件与属性说明，浏览潘多拉事件与数据来源。",
+  "description": "查询 2Libra 徽章等级、获取条件与属性说明，浏览潘多拉事件。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",

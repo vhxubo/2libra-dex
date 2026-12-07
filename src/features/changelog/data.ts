@@ -1,0 +1,106 @@
+export type ChangelogKind = 'feature' | 'data' | 'fix'
+
+export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = {
+  feature: '功能更新',
+  data: '数据更新',
+  fix: '问题修复',
+}
+
+export interface ChangelogEntry {
+  /** 更新日期（YYYY-MM-DD），同一天的多条更新会合并展示。 */
+  date: string
+  kind: ChangelogKind
+  title: string
+  changes: readonly string[]
+}
+
+export interface ChangelogDay {
+  date: string
+  updates: readonly ChangelogEntry[]
+}
+
+/**
+ * 更新记录：涵盖功能、修复与数据变更，按日期从新到旧排列，同一天合并为一张卡片。
+ * 以后有更新时（包括只更新 badges.json / pandora.json 的数据更新）在数组顶部加一条今天的记录即可，
+ * 不需要维护版本号；页脚与离线缓存都自动取最新更新日期。
+ */
+export const CHANGELOG: readonly ChangelogEntry[] = [
+  {
+    date: '2026-12-07',
+    kind: 'data',
+    title: '徽章与潘多拉事件数据更新',
+    changes: [
+      '潘多拉事件扩充至 205 条、29 个事件组，新增 15 组（闪闪光环、缝缝补补、小丑收集、招募行动等）。',
+      '徽章数据同步刷新，仍为 34 条，meta.updatedAt 更新为 2026-12-07。',
+      '新增 T2 Desktop collect 文件导入脚本；数据更新同样计入当日更新记录。',
+    ],
+  },
+  {
+    date: '2026-12-07',
+    kind: 'feature',
+    title: '更新记录与按日期发布',
+    changes: [
+      '新增更新记录页面，导航栏与页脚可查看最近更新日期。',
+      '离线缓存按最新更新日期隔离，当天有更新时自动刷新静态资源。',
+      '移除数据来源展示，页脚改为中性的收录说明。',
+    ],
+  },
+  {
+    date: '2026-12-03',
+    kind: 'feature',
+    title: 'PWA 与图鉴体验优化',
+    changes: [
+      '支持 PWA 安装、离线回退与徽章图标本地缓存。',
+      '图鉴默认按个人进展排序、每页 20 条，绝版徽章增加角标。',
+      '修复令牌刷新导致的会话失效，收集者徽章标记为无法由常量量化。',
+    ],
+  },
+  {
+    date: '2026-12-02',
+    kind: 'feature',
+    title: '开放 API v1 与个人进展',
+    changes: [
+      'OAuth 对齐开放 API v1：PKCE S256、令牌加密保存在签名会话中。',
+      '登录后可标记已获得徽章，并逐枚展示个人常量对应的达成进展。',
+      '隐藏采集获得率与属性类型展示，简化筛选与排序规则。',
+    ],
+  },
+  {
+    date: '2026-10-30',
+    kind: 'feature',
+    title: '登录、GIF 工具与新徽章',
+    changes: [
+      '新增 2libra 账号登录与潘多拉事件页面。',
+      'GIF 工具支持批量选择徽章、多种过渡效果、尺寸与背景设置。',
+      '徽章数据新增「硅基认可」「忽冷忽热」，并开始展示数据更新时间。',
+    ],
+  },
+  {
+    date: '2026-10-19',
+    kind: 'feature',
+    title: '首次发布',
+    changes: [
+      '徽章图鉴：搜索、筛选、排序、分页与详情分享。',
+      '浅色/深色主题切换，桌面与移动端自适应布局。',
+    ],
+  },
+]
+
+/** 按日期合并后的更新记录，供页面按天展示。 */
+export const CHANGELOG_DAYS: readonly ChangelogDay[] = CHANGELOG.reduce<ChangelogDay[]>(
+  (days, entry) => {
+    const last = days[days.length - 1]
+    if (last?.date === entry.date) {
+      days[days.length - 1] = { date: last.date, updates: [...last.updates, entry] }
+    } else {
+      days.push({ date: entry.date, updates: [entry] })
+    }
+    return days
+  },
+  [],
+)
+
+/** 最近一次更新日期：页脚展示与 PWA 缓存隔离均取此值。 */
+export const LATEST_UPDATED_AT = CHANGELOG[0].date
+
+export const CHANGELOG_DAY_COUNT = CHANGELOG_DAYS.length

@@ -1,4 +1,7 @@
-const SERVICE_WORKER_URL = '/sw.js'
+import { LATEST_UPDATED_AT } from '@/features/changelog/data'
+
+// 最近更新日期写进 SW 脚本地址：当天有更新即触发浏览器安装新 SW，配合 sw.js 中带日期的外壳缓存名刷新静态资源。
+const SERVICE_WORKER_URL = `/sw.js?updated=${encodeURIComponent(LATEST_UPDATED_AT)}`
 
 /**
  * 注册 PWA Service Worker（离线外壳 + 徽章图标缓存）。

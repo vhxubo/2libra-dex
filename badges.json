@@ -1,7 +1,7 @@
 {
   "meta": {
     "badgeCount": 34,
-    "updatedAt": "2026-10-30"
+    "updatedAt": "2026-12-07"
   },
   "badges": [
     {
@@ -309,7 +309,7 @@
       "name": "都听我说！",
       "icon": "https://r2.2libra.com/badge/listen_to_me.svg",
       "level": "T2",
-      "rate": 1.60,
+      "rate": 1.6,
       "condition": "用户发布的评论数超过 200 个。",
       "attrType": "佩戴属性",
       "attr": "发布评论金币消耗降低 30%。"

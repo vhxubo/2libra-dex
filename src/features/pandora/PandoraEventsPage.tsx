@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Database, SearchX } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EventSearchInput } from './components/EventSearchInput'
 import { PandoraTableView } from './components/PandoraTableView'
@@ -63,13 +63,6 @@ export default function PandoraEventsPage() {
         <h1 className="text-xl font-bold tracking-tight sm:text-2xl">潘多拉事件</h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
           <span>已收录 {PANDORA_EVENT_COUNT} 条事件，同名事件合并为组，默认按组内最高稀有度从高到低，点击行展开明细。</span>
-          <Link
-            to="/sources"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <Database className="size-3.5" aria-hidden />
-            数据来源
-          </Link>
         </p>
       </header>
 

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
-import { PANDORA_EVENT_COUNT } from './data'
+import { PANDORA_EVENT_COUNT, PANDORA_EVENTS, TIER_CODES } from './data'
 import PandoraEventsPage from './PandoraEventsPage'
 
 function renderPage(initialEntry = '/pandoras') {
@@ -21,17 +21,19 @@ function getEventRows() {
   return screen.queryAllByTestId('pandora-event-row')
 }
 
+const GROUP_COUNT = new Set(PANDORA_EVENTS.map((event) => event.eventName)).size
+const COIN_RAIN_COUNT = PANDORA_EVENTS.filter((event) => event.eventName === '金币雨').length
+const NEWEST_COIN_RAIN = PANDORA_EVENTS.find((event) => event.eventName === '金币雨')
+
 describe('PandoraEventsPage', () => {
-  it('默认按名称合并为 14 组，按组内最高稀有度从高到低排列', () => {
+  it('默认按名称合并分组，按组内最高稀有度从高到低排列', () => {
     renderPage()
-    expect(screen.getByTestId('result-count').textContent).toContain('14')
+    expect(screen.getByTestId('result-count').textContent).toContain(String(GROUP_COUNT))
     expect(screen.getByTestId('result-count').textContent).toContain(String(PANDORA_EVENT_COUNT))
     const rows = getGroupRows()
-    expect(rows).toHaveLength(14)
-    // 最新且最高为紫色的「关键输出」组排首位，唯一青铜组「回归起点」排末位
-    expect(rows[0].textContent).toContain('关键输出')
+    expect(rows).toHaveLength(GROUP_COUNT)
     expect(within(rows[0]).getByText('紫色')).toBeInTheDocument()
-    expect(rows[rows.length - 1].textContent).toContain('回归起点')
+    expect(within(rows[rows.length - 1]).getByText('青铜')).toBeInTheDocument()
   })
 
   it('单事件组不提供二级展开，效果直接展示在一级行', () => {
@@ -42,7 +44,8 @@ describe('PandoraEventsPage', () => {
     if (!row) throw new Error('缺少分组:动起来！')
     expect(row.textContent).toContain('你的GIF头像会直接动起来')
 
-    // 「金币雨」6 条，仍提供展开按钮
+    // 「金币雨」有多条，仍提供展开按钮
+    expect(COIN_RAIN_COUNT).toBeGreaterThan(1)
     expect(screen.getByRole('button', { name: '展开 金币雨' })).toBeInTheDocument()
   })
 
@@ -53,8 +56,9 @@ describe('PandoraEventsPage', () => {
 
     await user.click(screen.getByRole('button', { name: '展开 金币雨' }))
     const eventRows = getEventRows()
-    expect(eventRows).toHaveLength(6)
-    expect(eventRows[0].textContent).toContain('小小金币雨，获得 62 金币')
+    expect(eventRows).toHaveLength(COIN_RAIN_COUNT)
+    if (!NEWEST_COIN_RAIN) throw new Error('缺少测试数据:金币雨')
+    expect(eventRows[0].textContent).toContain(NEWEST_COIN_RAIN.eventTitle)
 
     await user.click(screen.getByRole('button', { name: '收起 金币雨' }))
     expect(getEventRows()).toHaveLength(0)
@@ -65,7 +69,7 @@ describe('PandoraEventsPage', () => {
     const target = getGroupRows().find((row) => row.textContent?.includes('金币雨'))
     if (!target) throw new Error('缺少分组:金币雨')
     fireEvent.click(target)
-    expect(getEventRows()).toHaveLength(6)
+    expect(getEventRows()).toHaveLength(COIN_RAIN_COUNT)
   })
 
   it('点击「最高稀有度」表头切换为升序，青铜组在前', async () => {
@@ -74,7 +78,6 @@ describe('PandoraEventsPage', () => {
 
     await user.click(screen.getByRole('button', { name: /最高稀有度/ }))
     const rows = getGroupRows()
-    expect(rows[0].textContent).toContain('回归起点')
     expect(within(rows[0]).getByText('青铜')).toBeInTheDocument()
   })
 
@@ -83,24 +86,24 @@ describe('PandoraEventsPage', () => {
     renderPage()
 
     await user.click(screen.getByRole('button', { name: /tier_code/ }))
-    expect(getGroupRows()[0].textContent).toContain('缩小灯')
+    expect(getGroupRows()[0].textContent).toContain(TIER_CODES[0])
   })
 
   it('搜索后仅显示匹配分组，单条结果直接展示效果', () => {
     renderPage()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索事件' }), {
-      target: { value: '金币雨 紫色' },
+      target: { value: '缩小灯' },
     })
 
     const rows = getGroupRows()
     expect(rows).toHaveLength(1)
-    expect(rows[0].textContent).toContain('金币雨')
+    expect(rows[0].textContent).toContain('缩小灯')
     expect(screen.getByTestId('result-count').textContent).toContain('1')
 
     // 过滤后组内只剩 1 条，退化为单事件行：无展开按钮，效果直接可见
-    expect(screen.queryByRole('button', { name: '展开 金币雨' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开 缩小灯' })).not.toBeInTheDocument()
     expect(getEventRows()).toHaveLength(0)
-    expect(rows[0].textContent).toContain('获得 642 金币')
+    expect(rows[0].textContent).toContain('缩小 60%')
   })
 
   it('URL 参数恢复搜索与排序视图', () => {
@@ -109,7 +112,7 @@ describe('PandoraEventsPage', () => {
     search.unmount()
 
     renderPage('/pandoras?sort=rarity-asc')
-    expect(getGroupRows()[0].textContent).toContain('回归起点')
+    expect(within(getGroupRows()[0]).getByText('青铜')).toBeInTheDocument()
   })
 
   it('搜索无结果展示空状态，可一键清空恢复', async () => {
@@ -123,7 +126,7 @@ describe('PandoraEventsPage', () => {
     expect(screen.queryAllByTestId('pandora-group-row')).toHaveLength(0)
 
     await user.click(screen.getByRole('button', { name: '清空搜索' }))
-    expect(getGroupRows()).toHaveLength(14)
+    expect(getGroupRows()).toHaveLength(GROUP_COUNT)
     expect(screen.getByTestId('result-count').textContent).toContain(
       String(PANDORA_EVENT_COUNT),
     )

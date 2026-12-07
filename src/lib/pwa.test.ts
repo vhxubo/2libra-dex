@@ -198,7 +198,7 @@ describe('PWA Service Worker', () => {
     await harness.dispatchFetch(`${ORIGIN}/`, htmlRequest)
     harness.fetch.mockRejectedValueOnce(new Error('offline'))
 
-    const response = await harness.dispatchFetch(`${ORIGIN}/sources`, htmlRequest)
+    const response = await harness.dispatchFetch(`${ORIGIN}/badges/deep`, htmlRequest)
 
     expect(response?.status).toBe(200)
     expect(await response?.text()).toBe('<svg/>')

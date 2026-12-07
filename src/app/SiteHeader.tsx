@@ -36,6 +36,7 @@ const NAV_ITEMS = [
   { to: '/badges', label: '徽章图鉴' },
   { to: '/pandoras', label: '潘多拉事件' },
   { to: '/gif-maker', label: 'GIF 工具' },
+  { to: '/changelog', label: '更新记录' },
 ] as const
 
 export function SiteHeader() {
