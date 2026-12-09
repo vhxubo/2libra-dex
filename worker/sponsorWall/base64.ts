@@ -25,8 +25,3 @@ export function encodeBase64(bytes: Uint8Array): string {
   }
   return output
 }
-
-/** UTF-8 文本 → base64，用于 GitHub contents API 的 content 字段。 */
-export function encodeBase64Utf8(text: string): string {
-  return encodeBase64(new TextEncoder().encode(text))
-}

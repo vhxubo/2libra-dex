@@ -1,9 +1,18 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import SponsorWallPage from './SponsorWallPage'
 import type { SponsorWallFeatureConfig } from './types'
+
+vi.mock('./download', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./download')>()
+  return {
+    ...actual,
+    // jsdom 没有 canvas，导出与上传都只验证调用链，不真的栅格化
+    svgToPngBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+  }
+})
 
 const testUser = {
   id: 'u1',
@@ -17,22 +26,17 @@ let sessionUser: typeof testUser | null = testUser
 let feature: SponsorWallFeatureConfig = {
   enabled: true,
   uploadEnabled: true,
-  repo: 'vhxubo/2libra-assets',
-  branch: 'main',
+  width: 800,
   maxSponsors: 60,
-  maxPages: 40,
+  pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
 }
-let walls: unknown[] = []
-let generateBody: unknown = null
+let publishBody: unknown = null
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240"><rect class="card"/></svg>'
 
-const previewResult = {
-  uploaded: false,
-  domain: 'blog.example.com',
-  folder: 'sponsors/vhxubo/blog.example.com',
-  svgPath: 'sponsors/vhxubo/blog.example.com/wall.svg',
+const preview = {
+  username: 'vhxubo',
   svg,
   sponsors: 3,
   stats: {
@@ -43,20 +47,18 @@ const previewResult = {
     truncated: false,
     skippedSelf: 0,
   },
+  avatars: { total: 3, loaded: 3, placeholder: 0, reasons: {} },
   updatedAt: '2026-12-09 12:00',
-  urls: null,
-  commit: null,
+  footerUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
+  ticket: 'ticket-1',
 }
 
-const uploadResult = {
-  ...previewResult,
-  uploaded: true,
-  urls: {
-    svg: 'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main/sponsors/vhxubo/blog.example.com/wall.svg',
-    raw: 'https://raw.githubusercontent.com/vhxubo/2libra-assets/main/sponsors/vhxubo/blog.example.com/wall.svg',
-    page: 'https://github.com/vhxubo/2libra-assets/blob/main/sponsors/vhxubo/blog.example.com/wall.svg',
-  },
-  commit: 'sha-1',
+const published = {
+  url: 'https://pic.mxpy.cn/i/2026/12/09/abc.png',
+  thumb: null,
+  updatedAt: '2026-12-09 12:00',
+  stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
+  stablePath: '/sponsor-wall/image/vhxubo.svg',
 }
 
 const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -72,13 +74,12 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   if (url.includes('/api/sponsor-wall/config')) {
     return Promise.resolve(Response.json(feature))
   }
-  if (url.includes('/api/sponsor-wall/walls')) {
-    return Promise.resolve(Response.json({ username: 'vhxubo', walls }))
-  }
   if (url.includes('/api/sponsor-wall/generate')) {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { upload?: boolean }
-    generateBody = body
-    return Promise.resolve(Response.json(body.upload === true ? uploadResult : previewResult))
+    return Promise.resolve(Response.json(preview))
+  }
+  if (url.includes('/api/sponsor-wall/publish')) {
+    publishBody = JSON.parse(String(init?.body ?? '{}'))
+    return Promise.resolve(Response.json(published))
   }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
 })
@@ -87,15 +88,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockClear()
   sessionUser = testUser
-  generateBody = null
-  walls = []
+  publishBody = null
   feature = {
     enabled: true,
     uploadEnabled: true,
-    repo: 'vhxubo/2libra-assets',
-    branch: 'main',
+    width: 800,
     maxSponsors: 60,
-    maxPages: 40,
+    pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
   }
   // jsdom 没有 createObjectURL：预览用 blob URL，这里给个固定值即可
   Object.defineProperty(URL, 'createObjectURL', {
@@ -117,93 +116,103 @@ function renderPage() {
   )
 }
 
+/** 等图片 onLoad 之后再操作：下载与上传都要等预览加载完成。 */
+async function generate() {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByRole('button', { name: '生成赞助墙' }))
+  const image = await screen.findByAltText('赞助墙预览')
+  fireEvent.load(image)
+  return user
+}
+
 describe('SponsorWallPage', () => {
   it('未登录时引导登录并说明需要 read:economy', async () => {
     sessionUser = null
     renderPage()
     expect(await screen.findByText('登录后生成你的赞助墙')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /使用 2libra 账号登录/ })).toBeInTheDocument()
-    expect(screen.getByText(/read:economy/)).toBeInTheDocument()
+    expect(screen.getByText(/read:me/)).toBeInTheDocument()
   })
 
   it('服务端未开放时给出提示', async () => {
     feature = {
       enabled: false,
       uploadEnabled: false,
-      repo: null,
-      branch: null,
-      maxSponsors: 0,
-      maxPages: 0,
+      width: 800,
+      maxSponsors: 60,
+      pageUrl: '',
     }
     renderPage()
     expect(await screen.findByText('赞助墙暂未开放')).toBeInTheDocument()
   })
 
-  it('默认只生成预览：展示图片与下载按钮，不发上传请求', async () => {
-    const user = userEvent.setup()
+  it('只有一个生成按钮，固定尺寸不提供任何配置项', async () => {
     renderPage()
-
-    await user.type(await screen.findByLabelText('归属域名'), 'blog.example.com')
-    await user.click(screen.getByRole('button', { name: '生成预览' }))
-
-    expect(await screen.findByAltText('赞助墙预览')).toHaveAttribute('src', 'blob:wall')
-    expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /下载 SVG/ })).toBeInTheDocument()
-    expect(screen.getByText('仅本地预览')).toBeInTheDocument()
-    // 没上传就不展示 CDN 链接，而是给出上传入口
-    expect(screen.queryByText(/cdn\.jsdelivr\.net/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /上传到 GitHub/ })).toBeInTheDocument()
-
-    expect(generateBody).toMatchObject({ domain: 'blog.example.com', width: 800, upload: false })
+    expect(await screen.findByRole('button', { name: '生成赞助墙' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+    expect(screen.getByText(/固定 800px 宽 · 按累计打赏取前 60 位/)).toBeInTheDocument()
   })
 
-  it('点「生成并上传」后展示 CDN 链接与 Markdown 片段', async () => {
-    const user = userEvent.setup()
-    renderPage()
-
-    await user.type(await screen.findByLabelText('归属域名'), 'blog.example.com')
-    await user.click(screen.getByRole('button', { name: '生成并上传' }))
-
-    await waitFor(() => expect(generateBody).toMatchObject({ upload: true }))
-    expect(await screen.findByText(uploadResult.urls.svg)).toBeInTheDocument()
-    expect(screen.getByText('已提交到 GitHub')).toBeInTheDocument()
-    expect(screen.getByText(/嵌进 README/)).toBeInTheDocument()
+  it('生成后可以下载，并展示左下角路径与更新时间', async () => {
+    await generate()
+    expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /下载 SVG/ })).toBeEnabled()
+    expect(
+      screen.getByText(/3 位支持者 · 更新于 2026-12-09 12:00/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/https:\/\/2libra-dex\.vhxubo\.com\/sponsor-wall/)).toBeInTheDocument()
   })
 
-  it('上传未配置时隐藏上传入口，只保留预览与下载', async () => {
+  it('上传后在图片下方展示真实图片地址与可复制的 Markdown 路径', async () => {
+    const user = await generate()
+    await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
+
+    expect(await screen.findByText(published.stableUrl)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '图片地址' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
+    expect(screen.getByText(`![2libra 赞助者墙](${published.stableUrl})`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制 Markdown' })).toBeInTheDocument()
+    expect(screen.getByText(/<img src="https:\/\/2libra-dex\.vhxubo\.com\/sponsor-wall\/image/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制 HTML' })).toBeInTheDocument()
+    // 真实地址必须挨着图片：出现在支撑者统计行之前
+    expect(
+      screen
+        .getByText(published.stableUrl)
+        .compareDocumentPosition(screen.getByText(/3 位支持者/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(publishBody).toMatchObject({ ticket: 'ticket-1' })
+    expect(String((publishBody as { image?: string }).image)).toMatch(/^[A-Za-z0-9+/=]+$/)
+    expect(screen.getByRole('button', { name: '已上传' })).toBeDisabled()
+  })
+
+  it('预览没加载完之前不给下载和上传', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: '生成赞助墙' }))
+    await screen.findByAltText('赞助墙预览')
+
+    expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '上传成固定链接' })).toBeDisabled()
+    expect(screen.getByText('图片加载完成后才可以下载或上传。')).toBeInTheDocument()
+
+    fireEvent.load(screen.getByAltText('赞助墙预览'))
+    expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeEnabled()
+  })
+
+  it('图床未配置时只留下载', async () => {
     feature = {
       enabled: true,
       uploadEnabled: false,
-      repo: null,
-      branch: null,
+      width: 800,
       maxSponsors: 60,
-      maxPages: 40,
+      pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
     }
-    const user = userEvent.setup()
-    renderPage()
-
-    expect(await screen.findByLabelText('归属域名')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '生成并上传' })).not.toBeInTheDocument()
-    expect(screen.queryByText('已上传的墙')).not.toBeInTheDocument()
-
-    await user.type(screen.getByLabelText('归属域名'), 'blog.example.com')
-    await user.click(screen.getByRole('button', { name: '生成预览' }))
-    expect(await screen.findByRole('button', { name: /下载 PNG/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /上传到 GitHub/ })).toBeDisabled()
-  })
-
-  it('已上传的墙按域名列出', async () => {
-    walls = [
-      {
-        domain: 'blog.example.com',
-        folder: 'sponsors/vhxubo/blog.example.com',
-        svgPath: 'sponsors/vhxubo/blog.example.com/wall.svg',
-        urls: uploadResult.urls,
-        sponsors: 3,
-        updatedAt: '2026-12-09 12:00',
-      },
-    ]
-    renderPage()
-    expect(await screen.findByText('3 位支持者 · 2026-12-09 12:00')).toBeInTheDocument()
+    await generate()
+    expect(screen.queryByRole('button', { name: '上传成固定链接' })).not.toBeInTheDocument()
+    expect(screen.getByText(/还没有配置图床密钥/)).toBeInTheDocument()
   })
 })

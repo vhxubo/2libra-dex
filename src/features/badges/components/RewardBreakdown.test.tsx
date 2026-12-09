@@ -133,7 +133,7 @@ describe('RewardBreakdown', () => {
     expect(await screen.findByText(/本次统计最近 2,000 笔流水，覆盖约 40% 金额/)).toBeInTheDocument()
   })
 
-  it('缺少 read:economy 时引导重新授权，并说明只读流水', async () => {
+  it('缺少 read:economy 时引导重新授权，并说明只读数据', async () => {
     rewardHandler = () =>
       Response.json(
         {
@@ -147,7 +147,7 @@ describe('RewardBreakdown', () => {
     expect(
       await screen.findByText('2libra 授权缺少读取金币流水的权限，请重新授权'),
     ).toBeInTheDocument()
-    expect(screen.getByText(/只读流水，不会发起任何支付/)).toBeInTheDocument()
+    expect(screen.getByText(/只读数据，不会发起任何支付/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '授权查看' })).toBeInTheDocument()
   })
 

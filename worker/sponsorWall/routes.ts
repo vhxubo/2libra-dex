@@ -1,28 +1,31 @@
 /**
- * 赞助墙接口：`/api/sponsor-wall/*`。
+ * 赞助墙接口：`/api/sponsor-wall/*`，外加按用户名取图的稳定地址。
  *
- * - GET  /config    功能是否可用、是否支持上传（仓库、上限）
- * - GET  /walls     当前用户已上传的墙（读仓库目录 + 每份 meta.json）
- * - POST /generate  扫流水 → 渲染；`upload: true` 时再提交到 GitHub
+ * - GET  /config              功能是否可用、是否支持上传（固定尺寸也一并回传）
+ * - POST /generate            扫流水 → 内联头像 → 渲染 SVG，只回给前端
+ * - POST /publish             前端把 SVG 栅格化成 PNG 后提交，Worker 转存图床并记录映射
+ * - GET  /sponsor-wall/image/<username>.svg
+ *                             稳定地址：按用户名查最新图并代理回来，永远是最新一张
  *
- * 只有登录用户能生成；没有「上传图片」的入参，图片永远由服务端渲染。
- * 默认不上传：SVG 直接回给前端展示与下载，只有显式要求时才写仓库。
+ * 只有登录用户能生成与上传；密钥只在 Worker 里，浏览器拿不到也调不到图床。
  */
 import { openSessionAccessToken, SessionAuthError, type SessionTokenContext } from '../authorized'
 import { parseOAuthClientConfig } from '../oauth'
 import { clearedSessionCookie, type SessionUser } from '../session'
 import {
-  DEFAULT_MAX_PAGES,
-  DEFAULT_MAX_SPONSORS,
   parseSponsorWallConfig,
+  WALL_MAX_SPONSORS,
+  WALL_PAGE_URL,
+  WALL_WIDTH,
   type SponsorWallConfig,
   type SponsorWallEnv,
 } from './config'
-import { buildWall, parseUploadFlag, parseWallInput, uploadWall } from './generate'
-import { GitHubError, listWallDomains, readFileText } from './github'
-import { slugify, wallPaths, wallUrls } from './paths'
+import { buildWall } from './generate'
+import { ImageHostError, MAX_UPLOAD_BYTES, uploadPng } from './imageHost'
+import { readLatest, writeLatest } from './latest'
+import { parseStableImagePath, stableImagePath, stableImageUrl, userSlug } from './paths'
 import { WallScopeError, WallUnauthorizedError, WallUnavailableError } from './sponsors'
-import type { WallInput, WallResult } from './types'
+import { signTicket, verifyTicket } from './ticket'
 
 export interface SponsorWallRouteEnv extends SponsorWallEnv {
   AUTH_SESSION_KEY?: string
@@ -31,10 +34,13 @@ export interface SponsorWallRouteEnv extends SponsorWallEnv {
   OAUTH_REDIRECT_URI?: string
 }
 
-/** 同一账号两次上传之间的最小间隔（秒）；只防手滑连点，不做严格限流。 */
-const UPLOAD_COOLDOWN_SECONDS = 30
-/** 预览不写仓库，只留一个很短的间隔，避免连点重复扫流水。 */
-const PREVIEW_COOLDOWN_SECONDS = 5
+/** 上传冷却：只防手滑连点，不做严格限流。 */
+const PUBLISH_COOLDOWN_SECONDS = 30
+/** 生成只读上游，留一个很短的间隔避免连点重复扫流水。 */
+const GENERATE_COOLDOWN_SECONDS = 5
+/** base64 文本长度上限（8 MB 原始字节约 10.7 M 字符）。 */
+const MAX_IMAGE_TEXT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 64
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47]
 
 function json(body: unknown, init: ResponseInit = {}): Response {
   return Response.json(body, {
@@ -43,16 +49,25 @@ function json(body: unknown, init: ResponseInit = {}): Response {
   })
 }
 
+/** 把异常压成一行可读文本，随 500 一起回给页面，省得再去翻 tail。 */
+function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    const text = `${error.name}: ${error.message}`
+    return text.length > 240 ? `${text.slice(0, 240)}…` : text
+  }
+  return String(error).slice(0, 240)
+}
+
 /** 授权链失效：清掉会话 cookie，让前端回到未登录态并引导重新授权。 */
 function expiredSession(message: string): Response {
-  return json(
-    { message },
-    { status: 401, headers: { 'Set-Cookie': clearedSessionCookie() } },
-  )
+  return json({ message }, { status: 401, headers: { 'Set-Cookie': clearedSessionCookie() } })
 }
 
 /** 把会话里的错误统一翻译成响应；上下文刷新过令牌时顺带轮换 cookie。 */
-function sessionErrorResponse(error: SessionAuthError, context: SessionTokenContext | null): Response {
+function sessionErrorResponse(
+  error: SessionAuthError,
+  context: SessionTokenContext | null,
+): Response {
   const rotated = context?.rotatedCookie ?? null
   const headers = rotated === null ? undefined : { 'Set-Cookie': rotated }
   if (error.clearCookie) return expiredSession(error.message)
@@ -72,103 +87,167 @@ export async function handleSponsorWallRequest(
   if (secret === undefined) return json({ message: '登录功能尚未配置' }, { status: 503 })
   const config = parseSponsorWallConfig(env)
 
-  if (route === 'GET /api/sponsor-wall/walls') {
-    if (config === null) return json({ message: '上传功能尚未配置' }, { status: 503 })
-    return handleWalls(request, env, config, secret)
-  }
   if (route === 'POST /api/sponsor-wall/generate') {
-    return handleGenerate(request, env, config, secret)
+    return handleGenerate(request, env, secret)
+  }
+  if (route === 'POST /api/sponsor-wall/publish') {
+    if (config === null) return json({ message: '图床尚未配置，可先下载图片' }, { status: 503 })
+    return handlePublish(request, env, config, secret)
   }
   return json({ message: '接口不存在' }, { status: 404 })
 }
 
 /**
- * 仓库名不算机密，公开给前端用于展示目标仓库。
- * enabled 只看登录是否可用（生成 / 预览 / 下载不依赖 GitHub）；uploadEnabled 才看仓库配置。
+ * 尺寸与人数都是固定的，回给前端只为了展示，不构成入参。
+ * enabled 只看登录是否可用（生成 / 下载不依赖图床）；uploadEnabled 才看图床密钥。
  */
 function handleConfig(env: SponsorWallRouteEnv): Response {
-  const config = parseSponsorWallConfig(env)
   return json({
     enabled: env.AUTH_SESSION_KEY !== undefined,
-    uploadEnabled: config !== null,
-    repo: config?.repo ?? null,
-    branch: config?.branch ?? null,
-    maxSponsors: config?.maxSponsors ?? DEFAULT_MAX_SPONSORS,
-    maxPages: config?.maxPages ?? DEFAULT_MAX_PAGES,
+    uploadEnabled: parseSponsorWallConfig(env) !== null,
+    width: WALL_WIDTH,
+    maxSponsors: WALL_MAX_SPONSORS,
+    pageUrl: WALL_PAGE_URL,
   })
-}
-
-async function handleWalls(
-  request: Request,
-  env: SponsorWallRouteEnv,
-  config: SponsorWallConfig,
-  secret: string,
-): Promise<Response> {
-  let context: SessionTokenContext
-  try {
-    context = await openSessionAccessToken(request, secret, parseOAuthClientConfig(env))
-  } catch (error) {
-    if (error instanceof SessionAuthError) return sessionErrorResponse(error, null)
-    return json({ message: '会话校验失败' }, { status: 500 })
-  }
-
-  const username = context.user.username
-  const headers = context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
-  try {
-    const domains = await listWallDomains(config, slugify(username, 'anonymous'))
-    const walls = await Promise.all(
-      domains.map(async (domain) => {
-        const paths = wallPaths(username, domain)
-        const meta = await readWallMeta(config, paths.meta)
-        return {
-          domain,
-          folder: paths.folder,
-          svgPath: paths.svg,
-          urls: wallUrls(config, paths.svg),
-          sponsors: meta?.sponsors ?? null,
-          updatedAt: meta?.updatedAt ?? null,
-        }
-      }),
-    )
-    return json({ username, walls }, { headers })
-  } catch (error) {
-    if (error instanceof GitHubError) {
-      return json({ message: error.message }, { status: 502, headers })
-    }
-    return json({ message: '读取已生成的赞助墙失败' }, { status: 500, headers })
-  }
-}
-
-/** meta.json 是生成时写下的快照；读不到或格式变了都不该让列表整体失败。 */
-async function readWallMeta(
-  config: SponsorWallConfig,
-  path: string,
-): Promise<{ sponsors: number | null; updatedAt: string | null } | null> {
-  try {
-    const text = await readFileText(config, path)
-    if (text === null) return null
-    const parsed = JSON.parse(text) as { sponsors?: unknown; updated_at?: unknown }
-    return {
-      sponsors: typeof parsed.sponsors === 'number' ? parsed.sponsors : null,
-      updatedAt: typeof parsed.updated_at === 'string' ? parsed.updated_at : null,
-    }
-  } catch {
-    return null
-  }
 }
 
 async function handleGenerate(
   request: Request,
   env: SponsorWallRouteEnv,
-  config: SponsorWallConfig | null,
   secret: string,
 ): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as unknown
-  const parsed = parseWallInput(body, config?.maxSponsors ?? DEFAULT_MAX_SPONSORS)
-  if (!parsed.ok) return json({ message: parsed.message }, { status: 400 })
-  const upload = parseUploadFlag(body)
-  if (upload && config === null) {
-    return json({ message: '上传功能尚未配置，可先预览并下载图片' }, { status: 503 })
+  let context: SessionTokenContext
+  try {
+    context = await openSessionAccessToken(request, secret, parseOAuthClientConfig(env))
+  } catch (error) {
+    if (error instanceof SessionAuthError) return sessionErrorResponse(error, null)
+    return json({ message: '会话校验失败' }, { status: 500 })
+  }
+
+  const cooling = await checkCooldown(env, context.user, 'generate', GENERATE_COOLDOWN_SECONDS)
+  if (cooling !== null) return json({ message: cooling }, { status: 429 })
+
+  const headers =
+    context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
+
+  const attempt = async () =>
+    buildWall({ env, user: context.user, accessToken: context.accessToken })
+
+  try {
+    let built
+    try {
+      built = await attempt()
+    } catch (error) {
+      // access_token 过期很常见：刷新一次再重试，别让用户重新授权
+      if (!(error instanceof WallUnauthorizedError) || context.rotatedCookie !== null) throw error
+      await context.refresh()
+      built = await attempt()
+    }
+    // 凭据签发失败不该拖累生成：返回空凭据，页面据此关掉上传入口
+    let ticket = ''
+    try {
+      ticket = await signTicket(secret, {
+        username: built.username,
+        updatedAt: built.updatedAt,
+        sponsors: built.sponsors,
+      })
+    } catch (error) {
+      console.error('[sponsor-wall] ticket signing failed', error)
+    }
+
+    return json(
+      {
+        username: built.username,
+        svg: built.svg,
+        sponsors: built.sponsors,
+        stats: built.stats,
+        avatars: built.avatars,
+        updatedAt: built.updatedAt,
+        footerUrl: built.footerUrl,
+        // 上传凭据：签名里带上用户名/时间/人数，上传时服务端只信这里
+        ticket,
+      },
+      {
+        headers: context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie },
+      },
+    )
+  } catch (error) {
+    const responseHeaders =
+      context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
+    if (error instanceof SessionAuthError) return sessionErrorResponse(error, context)
+    if (error instanceof WallScopeError) {
+      return json(
+        {
+          message: '2libra 授权缺少读取通知的权限，请重新授权',
+          code: 'insufficient_scope',
+          required_scope: 'read:me',
+        },
+        { status: 403, headers: responseHeaders },
+      )
+    }
+    if (error instanceof WallUnauthorizedError) {
+      return expiredSession('2libra 登录态已过期，请重新登录')
+    }
+    if (error instanceof WallUnavailableError) {
+      return json({ message: error.message }, { status: 502, headers: responseHeaders })
+    }
+    // 未知异常：留在 tail 里，同时把原因回给页面，方便直接定位
+    console.error('[sponsor-wall] generate failed', error)
+    return json(
+      { message: '赞助墙生成失败，请稍后重试', detail: describeError(error) },
+      { status: 500, headers },
+    )
+  }
+}
+
+interface PublishBody {
+  image?: unknown
+  ticket?: unknown
+}
+
+/** 只接受 data 段（不带 `data:image/png;base64,` 前缀）的 PNG。 */
+function decodePng(text: string): Uint8Array | null {
+  const base64 = text.replace(/\s+/g, '')
+  if (base64 === '' || base64.length > MAX_IMAGE_TEXT) return null
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null
+  let binary: string
+  try {
+    binary = atob(base64)
+  } catch {
+    return null
+  }
+  if (binary.length < 8) return null
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  if (!PNG_MAGIC.every((value, index) => bytes[index] === value)) return null
+  return bytes
+}
+
+/** 图床上的文件名带用户名与时间，方便以后在图床后台按人检索。 */
+function uploadFilename(username: string, updatedAt: string): string {
+  const stamp = updatedAt.replace(/[-: ]/g, '')
+  return `sponsor-wall-${userSlug(username)}-${stamp}.png`
+}
+
+async function handlePublish(
+  request: Request,
+  env: SponsorWallRouteEnv,
+  config: SponsorWallConfig,
+  secret: string,
+): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as PublishBody | null
+  if (body === null || typeof body.image !== 'string' || typeof body.ticket !== 'string') {
+    return json({ message: '缺少图片内容，请重新生成后再上传' }, { status: 400 })
+  }
+  const bytes = decodePng(body.image)
+  if (bytes === null) {
+    return json({ message: '图片格式非法，请重新生成后再上传' }, { status: 400 })
+  }
+  const ticket = await verifyTicket(secret, body.ticket)
+  if (ticket === null) {
+    return json({ message: '上传凭据已过期，请重新生成后再上传' }, { status: 400 })
   }
 
   let context: SessionTokenContext
@@ -178,93 +257,109 @@ async function handleGenerate(
     if (error instanceof SessionAuthError) return sessionErrorResponse(error, null)
     return json({ message: '会话校验失败' }, { status: 500 })
   }
+  // 票据与登录态必须是同一个人，避免把别人的图挂到自己名下
+  if (ticket.username !== context.user.username) {
+    return json({ message: '上传凭据与当前账号不匹配，请重新生成' }, { status: 403 })
+  }
 
-  const cooldown = await checkCooldown(
-    env,
-    context.user,
-    upload ? 'upload' : 'preview',
-    upload ? UPLOAD_COOLDOWN_SECONDS : PREVIEW_COOLDOWN_SECONDS,
-  )
-  if (cooldown !== null) return json({ message: cooldown }, { status: 429 })
+  const cooling = await checkCooldown(env, context.user, 'publish', PUBLISH_COOLDOWN_SECONDS)
+  if (cooling !== null) return json({ message: cooling }, { status: 429 })
+
+  const headers =
+    context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
 
   try {
-    const result = await runGenerate(context, env, config, parsed.input, upload)
-    return json(result, {
-      headers: context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie },
+    const uploaded = await uploadPng(
+      config.token,
+      bytes,
+      uploadFilename(ticket.username, ticket.updatedAt),
+    )
+    const mapped = await writeLatest(env.SPONSOR_WALL_KV, ticket.username, {
+      url: uploaded.url,
+      thumb: uploaded.thumb,
+      deleteUrl: uploaded.deleteUrl,
+      updatedAt: ticket.updatedAt,
+      sponsors: ticket.sponsors,
     })
+    return json(
+      {
+        url: uploaded.url,
+        thumb: uploaded.thumb,
+        updatedAt: ticket.updatedAt,
+        // KV 没绑定时映射不了：只回直连地址，前端据此提示
+        stableUrl: mapped ? stableImageUrl(ticket.username) : null,
+        stablePath: mapped ? stableImagePath(ticket.username) : null,
+      },
+      { headers },
+    )
   } catch (error) {
-    const headers =
-      context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
-    if (error instanceof SessionAuthError) return sessionErrorResponse(error, context)
-    if (error instanceof WallScopeError) {
-      return json(
-        {
-          message: '2libra 授权缺少读取金币流水的权限，请重新授权',
-          code: 'insufficient_scope',
-          required_scope: 'read:economy',
-        },
-        { status: 403, headers },
-      )
-    }
-    if (error instanceof WallUnauthorizedError) {
-      return expiredSession('2libra 登录态已过期，请重新登录')
-    }
-    if (error instanceof GitHubError) {
+    if (error instanceof ImageHostError) {
       return json({ message: error.message }, { status: 502, headers })
     }
-    if (error instanceof WallUnavailableError) {
-      return json({ message: error.message }, { status: 502, headers })
-    }
-    return json({ message: '赞助墙生成失败，请稍后重试' }, { status: 500, headers })
+    return json({ message: '上传失败，请稍后重试' }, { status: 500, headers })
   }
 }
 
-/** 401 时刷新一次令牌再重试：access_token 过期很常见，不该让用户重新授权。 */
-async function runGenerate(
-  context: SessionTokenContext,
+/**
+ * 稳定地址：`/sponsor-wall/image/<username>.svg`。
+ *
+ * 按用户名读最新映射再代理图床原图——走自己的域名既能绕开图床的防盗链，
+ * 也保证重新生成后旧链接立刻指向新图。缓存只留 1 分钟，避免长缓存挡住更新。
+ */
+export async function handleSponsorWallImage(
+  request: Request,
   env: SponsorWallRouteEnv,
-  config: SponsorWallConfig | null,
-  input: WallInput,
-  upload: boolean,
-): Promise<WallResult> {
-  const attempt = async (): Promise<WallResult> => {
-    const built = await buildWall({
-      env,
-      user: context.user,
-      accessToken: context.accessToken,
-      input,
-      maxPages: config?.maxPages ?? DEFAULT_MAX_PAGES,
+): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
+  }
+  const { pathname } = new URL(request.url)
+  const name = parseStableImagePath(pathname)
+  if (name === null) return new Response('Not Found', { status: 404 })
+
+  const latest = await readLatest(env.SPONSOR_WALL_KV, name)
+  if (latest === null) {
+    return new Response('还没有人为这个用户名生成赞助墙', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     })
-    const base = {
-      domain: built.domain,
-      folder: built.folder,
-      svgPath: built.svgPath,
-      svg: built.svg,
-      sponsors: built.sponsors,
-      stats: built.stats,
-      updatedAt: built.updatedAt,
-    }
-    if (!upload || config === null) {
-      return { ...base, uploaded: false, urls: null, commit: null }
-    }
-    const { commit, urls } = await uploadWall({ config, user: context.user, built })
-    return { ...base, uploaded: true, urls, commit }
   }
 
+  let upstream: Response
   try {
-    return await attempt()
-  } catch (error) {
-    if (!(error instanceof WallUnauthorizedError) || context.rotatedCookie !== null) throw error
-    await context.refresh()
-    return await attempt()
+    upstream = await fetch(latest.url, {
+      headers: { Accept: 'image/*' },
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch {
+    return new Response('图床暂时不可用', {
+      status: 502,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
   }
+  if (!upstream.ok) {
+    return new Response('图床上的图片不存在', {
+      status: 502,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
+
+  const contentType = (upstream.headers.get('content-type') ?? '').toLowerCase()
+  return new Response(request.method === 'HEAD' ? null : upstream.body, {
+    headers: {
+      'Content-Type': contentType.startsWith('image/') ? contentType : 'image/png',
+      'Cache-Control': 'public, max-age=60',
+      // 方便排查「拿到的是哪一版」
+      'X-Wall-Updated-At': latest.updatedAt,
+    },
+  })
 }
 
 /** KV 存在时做一个短冷却；没绑定 KV 就不拦（部署成本优先）。 */
 async function checkCooldown(
   env: SponsorWallRouteEnv,
   user: SessionUser,
-  scope: 'preview' | 'upload',
+  scope: 'generate' | 'publish',
   seconds: number,
 ): Promise<string | null> {
   const kv = env.SPONSOR_WALL_KV
@@ -273,12 +368,12 @@ async function checkCooldown(
   const existing = await kv.get(key).catch(() => null)
   if (existing !== null && existing !== '') {
     const startedAt = Number(existing)
-    const elapsed = Number.isFinite(startedAt) ? Math.floor((Date.now() - startedAt) / 1000) : seconds
+    const elapsed = Number.isFinite(startedAt)
+      ? Math.floor((Date.now() - startedAt) / 1000)
+      : seconds
     const wait = Math.max(1, seconds - elapsed)
     return `操作太频繁了，请 ${wait} 秒后再试`
   }
-  await kv
-    .put(key, String(Date.now()), { expirationTtl: seconds })
-    .catch(() => undefined)
+  await kv.put(key, String(Date.now()), { expirationTtl: seconds }).catch(() => undefined)
   return null
 }

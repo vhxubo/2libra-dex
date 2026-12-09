@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Avatar } from '@/components/Avatar'
 import type {
   ActivityKindSummary,
   ActivityPerson,
@@ -34,23 +34,11 @@ export function KindChip({ kind }: { kind: ActivityTargetKind }) {
 }
 
 export function PersonAvatar({ person }: { person: ActivityPerson }) {
-  const [failed, setFailed] = useState(false)
-  const initial = (person.username ?? '?').slice(0, 1).toUpperCase()
-  if (person.avatarUrl === null || failed) {
-    return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-medium text-secondary-foreground">
-        {initial}
-      </span>
-    )
-  }
   return (
-    <img
+    <Avatar
       src={person.avatarUrl}
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="size-5 shrink-0 rounded-full bg-muted object-cover"
+      seed={person.username ?? person.id}
+      className="size-5"
     />
   )
 }

@@ -1,22 +1,36 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "2libra-dex",
-  "compatibility_date": "2026-10-19",
-  // OAuth 回调地址须与 2libra 注册值完全一致；client_id/secret 与会话签名密钥
-  // 通过 `wrangler secret put OAUTH_CLIENT_ID` 等命令配置，不进仓库
-  "main": "worker/index.ts",
-  "vars": {
-    "OAUTH_REDIRECT_URI": "https://2libra-dex.vhxubo.com/auth/callback"
-  },
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application"
-  },
-  "routes": [
-    {
-      "pattern": "2libra-dex.vhxubo.com",
-      "custom_domain": true
-    }
-  ]
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "2libra-dex",
+	"compatibility_date": "2026-10-19",
+	// OAuth 回调地址须与 2libra 注册值完全一致；client_id/secret 与会话签名密钥
+	// 通过 `wrangler secret put OAUTH_CLIENT_ID` 等命令配置，不进仓库
+	"main": "worker/index.ts",
+	"vars": {
+		"OAUTH_REDIRECT_URI": "https://2libra-dex.vhxubo.com/auth/callback"
+	},
+	// 赞助墙只需要两样东西，别的都不用配：
+	//   1) 图床密钥：npx wrangler secret put SPONSOR_WALL_IMAGE_TOKEN
+	//      （EasyImages 的 token，来自 https://pic.mxpy.cn 的「API 设置 → Token 列表」）
+	//   2) 「用户名 → 最新一张图」的映射：先建命名空间，再把 id 填进下面的绑定
+	//      npx wrangler kv namespace create SPONSOR_WALL_KV
+	//   不绑 KV 也能生成与下载，只是拿不到 /sponsor-wall/image/<用户名>.svg 这个稳定地址。
+	// "kv_namespaces": [{ "binding": "SPONSOR_WALL_KV", "id": "<namespace-id>" }],
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application"
+	},
+	"routes": [
+		{
+			"pattern": "2libra-dex.vhxubo.com",
+			"custom_domain": true
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "SPONSOR_WALL_KV",
+			"id": "e81998c03ead442dbeb551d85976386b",
+			"remote": true
+		}
+	]
 }

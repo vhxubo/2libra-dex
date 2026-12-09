@@ -17,6 +17,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
 import {
@@ -320,22 +321,11 @@ function TargetRanking({
 }
 
 function PersonAvatar({ person }: { person: ActivityPerson }) {
-  const [failed, setFailed] = useState(false)
-  if (person.avatarUrl === null || failed) {
-    return (
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-sm font-medium text-secondary-foreground">
-        {(person.username ?? '?').slice(0, 1).toUpperCase()}
-      </span>
-    )
-  }
   return (
-    <img
+    <Avatar
       src={person.avatarUrl}
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="size-9 shrink-0 rounded-full border border-border bg-muted object-cover"
+      seed={person.username ?? person.id}
+      className="size-9 border border-border"
     />
   )
 }
@@ -366,7 +356,7 @@ function PeopleRanking({
           {items.map((person, index) => (
             <li key={`${person.id ?? person.username ?? 'unknown'}-${index}`} className="flex items-start gap-2.5 py-4 sm:gap-3">
               <RankNumber index={index} />
-              <PersonAvatar key={person.avatarUrl} person={person} />
+              <PersonAvatar person={person} />
               <div className="min-w-0 flex-1 space-y-2.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   {person.username === null ? (
@@ -642,7 +632,7 @@ export default function InteractionsPage() {
   const cutoff = ledgerCutoff()
 
   const startLogin = () => {
-    void login({ economy: true }).catch(() => {})
+    void login({ economy: true, notifications: true }).catch(() => {})
   }
 
   /** 概览卡是快捷入口：切方向后把明细区滚到视口（sticky 头部由 scroll-mt 让位）。 */
@@ -669,7 +659,7 @@ export default function InteractionsPage() {
         }
       >
         <p>登录后可以统计打赏与表情互动的去向、来源和排名。</p>
-        <p className="text-[11px]">需要额外授权读取金币流水；只读流水，不会发起任何支付或表态。</p>
+        <p className="text-[11px]">需要额外授权读取金币流水与打赏通知；只读数据，不会发起任何支付或表态。</p>
       </NoticeCard>
     )
   } else if (error !== null) {
@@ -679,7 +669,7 @@ export default function InteractionsPage() {
         {needsEconomy && (
           <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
             <ShieldQuestion className="mt-px size-3 shrink-0" aria-hidden />
-            需要额外授权读取金币流水；只读流水，不会发起任何支付或表态。
+            需要额外授权读取金币流水与打赏通知；只读数据，不会发起任何支付或表态。
           </p>
         )}
         <div className="mt-3 flex gap-2">

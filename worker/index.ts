@@ -22,7 +22,7 @@ import {
   verifySessionToken,
 } from './session'
 import { refreshSessionTokens } from './sessionRefresh'
-import { handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
+import { handleSponsorWallImage, handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
 import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
 import { fetchUserBadges, UserBadgesUnavailableError } from './userBadges'
 import {
@@ -43,6 +43,8 @@ interface Env extends SponsorWallRouteEnv {
 
 const AUTH_PATH_PREFIX = '/api/auth/'
 const SPONSOR_WALL_PATH_PREFIX = '/api/sponsor-wall/'
+/** 赞助墙稳定地址：按用户名取最新一张图。 */
+const SPONSOR_WALL_IMAGE_PREFIX = '/sponsor-wall/image/'
 const BADGE_ICON_URL = 'https://r2.2libra.com/badge/'
 const BADGE_ICON_ID_PATTERN = /^[a-z0-9_-]{1,64}$/
 
@@ -63,9 +65,13 @@ export default {
     if (url.pathname.startsWith(AUTH_PATH_PREFIX)) {
       return handleAuthRequest(request, env)
     }
-    // 赞助墙：生成与上传全在 Worker 内，前端只提交配置
+    // 赞助墙：生成在 Worker 内，上传走图床，图片仍由服务端渲染
     if (url.pathname.startsWith(SPONSOR_WALL_PATH_PREFIX)) {
       return handleSponsorWallRequest(request, env)
+    }
+    // 稳定地址走自己的域名，按用户名代理最新一张图（必须在静态资产之前拦下）
+    if (url.pathname.startsWith(SPONSOR_WALL_IMAGE_PREFIX)) {
+      return handleSponsorWallImage(request, env)
     }
     if (url.pathname === '/api/badge-icon') {
       return handleBadgeIconRequest(url)
@@ -436,11 +442,15 @@ async function handleActivityStats(request: Request, env: Env): Promise<Response
         : Response.json({ message: error.message }, { status: error.status })
     }
     if (error instanceof ActivityStatsScopeError) {
+      // 收到的打赏读通知（read:me），打赏支出与表情读流水（read:economy）；页面重新授权时两个一起申请
+      const notifications = error.requiredScope === 'read:me'
       return Response.json(
         {
-          message: '2libra 授权缺少读取金币流水的权限，请重新授权',
+          message: notifications
+            ? '2libra 授权缺少读取打赏通知的权限，请重新授权'
+            : '2libra 授权缺少读取金币流水的权限，请重新授权',
           code: 'insufficient_scope',
-          required_scope: 'read:economy',
+          required_scope: error.requiredScope,
         },
         { status: 403, headers },
       )

@@ -78,7 +78,7 @@ export function RewardBreakdown({ tipOutCoins }: RewardBreakdownProps) {
       heading="打赏去向"
       headingId="reward-breakdown-heading"
       loginPrompt="登录后可以看清每一笔打赏花在了哪个帖子或评论。"
-      scopeHint="需要额外授权读取金币流水；只读流水，不会发起任何支付。"
+      scopeHint="需要额外授权读取金币流水与打赏通知；只读数据，不会发起任何支付。"
       noun="打赏"
       stats={stats}
     >

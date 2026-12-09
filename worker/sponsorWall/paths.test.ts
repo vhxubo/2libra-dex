@@ -1,36 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { normalizeDomain, slugify, wallFolder, wallPaths, wallUrls } from './paths'
-import type { SponsorWallConfig } from './config'
-
-const config: SponsorWallConfig = {
-  repo: 'vhxubo/2libra-assets',
-  branch: 'main',
-  token: 't',
-  cdnBase: 'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main',
-  maxPages: 40,
-  maxSponsors: 60,
-}
-
-describe('normalizeDomain', () => {
-  it('去掉协议、路径、端口与 www 前缀', () => {
-    expect(normalizeDomain('https://Blog.Example.com/path?x=1')).toBe('blog.example.com')
-    expect(normalizeDomain('http://www.example.com:8080/')).toBe('example.com')
-    expect(normalizeDomain('  example.com  ')).toBe('example.com')
-  })
-
-  it('非法或空域名返回 null', () => {
-    expect(normalizeDomain('')).toBeNull()
-    expect(normalizeDomain('   ')).toBeNull()
-    expect(normalizeDomain('///')).toBeNull()
-    expect(normalizeDomain('??')).toBeNull()
-  })
-
-  it('中文与特殊字符归一化成安全片段', () => {
-    expect(normalizeDomain('我的站点.com')).toBe('我的站点.com')
-    expect(normalizeDomain('a b/c')).toBe('a-b')
-  })
-})
+import {
+  latestKey,
+  parseStableImagePath,
+  slugify,
+  stableImagePath,
+  stableImageUrl,
+  userSlug,
+} from './paths'
 
 describe('slugify', () => {
   it('不允许路径穿越字符', () => {
@@ -43,24 +20,47 @@ describe('slugify', () => {
   })
 })
 
-describe('wallPaths', () => {
-  it('路径由用户名与域名固定，不含时间戳', () => {
-    const paths = wallPaths('vhxubo', 'blog.example.com')
-    expect(paths.svg).toBe('sponsors/vhxubo/blog.example.com/wall.svg')
-    expect(paths.meta).toBe('sponsors/vhxubo/blog.example.com/meta.json')
-    expect(wallFolder('VHXubo', 'blog.example.com')).toBe('sponsors/vhxubo/blog.example.com')
+describe('userSlug', () => {
+  it('大小写与空格归一到同一个片段', () => {
+    expect(userSlug('VHXubo')).toBe('vhxubo')
+    expect(userSlug(' vhxubo ')).toBe('vhxubo')
+  })
+
+  it('中文用户名原样保留', () => {
+    expect(userSlug('张三')).toBe('张三')
   })
 })
 
-describe('wallUrls', () => {
-  it('同时给出 CDN、raw 与 GitHub 页面地址', () => {
-    const urls = wallUrls(config, 'sponsors/vhxubo/blog.example.com/wall.svg')
-    expect(urls.svg).toBe(
-      'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main/sponsors/vhxubo/blog.example.com/wall.svg',
+describe('latestKey', () => {
+  it('只跟用户名绑定，不带域名与时间', () => {
+    expect(latestKey('VHXubo')).toBe('wall:latest:v1:vhxubo')
+  })
+})
+
+describe('stableImagePath / stableImageUrl', () => {
+  it('按用户名固定，结尾是 .svg', () => {
+    expect(stableImagePath('vhxubo')).toBe('/sponsor-wall/image/vhxubo.svg')
+    expect(stableImageUrl('vhxubo')).toBe(
+      'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
     )
-    expect(urls.raw).toBe(
-      'https://raw.githubusercontent.com/vhxubo/2libra-assets/main/sponsors/vhxubo/blog.example.com/wall.svg',
-    )
-    expect(urls.page).toContain('github.com/vhxubo/2libra-assets/blob/main/')
+  })
+
+  it('中文用户名做百分号编码，不破坏路径', () => {
+    expect(stableImagePath('张三')).toBe('/sponsor-wall/image/%E5%BC%A0%E4%B8%89.svg')
+  })
+})
+
+describe('parseStableImagePath', () => {
+  it('解析出用户名', () => {
+    expect(parseStableImagePath('/sponsor-wall/image/vhxubo.svg')).toBe('vhxubo')
+    expect(parseStableImagePath('/sponsor-wall/image/%E5%BC%A0%E4%B8%89.svg')).toBe('张三')
+  })
+
+  it('拒绝非图片路径与多级路径', () => {
+    expect(parseStableImagePath('/sponsor-wall')).toBeNull()
+    expect(parseStableImagePath('/sponsor-wall/image/')).toBeNull()
+    expect(parseStableImagePath('/sponsor-wall/image/a/b.svg')).toBeNull()
+    expect(parseStableImagePath('/sponsor-wall/image/vhxubo.png')).toBeNull()
+    expect(parseStableImagePath('/sponsor-wall/image/.svg')).toBeNull()
   })
 })

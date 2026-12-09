@@ -40,12 +40,11 @@
   OAUTH_CLIENT_SECRET=<2libra 应用的 client_secret>
   OAUTH_REDIRECT_URI=<与 2libra 注册值完全一致的回调地址>
   AUTH_SESSION_KEY=<任意高强度随机串,用于会话签名>
-  # 赞助墙上传(可选):不配也能预览与下载,只是没有「生成并上传」入口
-  GITHUB_TOKEN=<fine-grained PAT,只需目标仓库的 Contents: Read and write>
-  SPONSOR_WALL_REPO=vhxubo/2libra-assets
+  # 赞助墙上传(可选):EasyImages 图床的 token;不配也能生成与下载
+  SPONSOR_WALL_IMAGE_TOKEN=<图床「API 设置 → Token 列表」里的 token>
   ```
 
-  未配置 OAuth 变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,赞助墙也降级为「暂未开放」;只缺 `GITHUB_TOKEN` 时预览与下载照常可用。
+  未配置 OAuth 变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,赞助墙也降级为「暂未开放」;只缺 `SPONSOR_WALL_IMAGE_TOKEN` 时生成与下载照常可用。
 
 ### 方式一:Vite 开发服务器(日常开发)
 
@@ -116,78 +115,113 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 把「谁打赏过我」渲染成一张可嵌进 README / 博客的图。逻辑迁移自 [2libra-sponsor-wall](https://github.com/vhxubo/2libra-sponsor-wall),渲染全部在 Worker 内完成。
 
-默认**只渲染、不上传**:页面直接展示服务端返回的 SVG,并可下载 2 倍分辨率 PNG 或矢量 SVG;需要固定链接(嵌 README / 博客)时再点「上传到 GitHub」,由服务端重新渲染并提交。
+页面只有一个「生成」按钮:宽度固定 800、人数固定取前 60 位、图片左下角固定写赞助墙的线上完整路径、右下角固定写生成时间。生成完成后可以下载 2 倍 PNG / 矢量 SVG,也可以「上传成固定链接」。
+
+上传成功后,图片正下方就是地址区:第一行是完整不截断的固定图片地址(可一键复制),下面依次给出 Markdown 图片写法 `![2libra 赞助者墙](地址)` 与居中的 HTML `<img>` 片段,各自带复制按钮;图床直链与「查看原图」也收在同一块里。
 
 ### 为什么图片必须由服务端生成
 
-浏览器只提交配置(域名、标题、画布宽度、展示人数),不提交任何图片。Worker 自己扫流水、取头像、渲染 SVG;上传时仓库里出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往仓库里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
+浏览器不提交任何素材。Worker 自己扫打赏通知、取头像、渲染 SVG;上传时图床上出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往图床里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
 
-下载的 PNG 是浏览器把服务端返回的 SVG 画到 canvas 再导出的,只落到用户本地,不参与任何上传路径。
+上传前的 PNG 由浏览器把服务端返回的 SVG 画到 canvas 再导出(图床通常拒收 SVG),这一步只发生在内存里,提交的仍然只能是这一张渲染结果。
+
+### 存储:EasyImages 图床
+
+上传调 [EasyImages 2.0](https://github.com/icret/EasyImages2.0) 的 `POST /api/index.php`(multipart:`image` 文件 + `token`)。密钥只存在 Worker 的 `SPONSOR_WALL_IMAGE_TOKEN` 里,浏览器拿不到也调不到图床。Worker 会先校验提交的是不是真的 PNG(魔数)且不超过 8 MB,再转发;图床返回的 `url` / `thumb` / `del` 原样回给前端。
+
+### 稳定地址:按用户名映射最新一张
+
+图床每次上传都会生成新的文件名,所以对外只暴露自己域名下的固定地址:
+
+```
+https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
+```
+
+上传成功后把「用户名 → 这次的新地址」写进 KV;这个地址每次请求都按用户名读出最新一条,再代理图床原图回来(`Cache-Control: max-age=60`)。因此同一个人重新生成后,旧链接自动指向新图。注意 GitHub 的图片代理会自己缓存,那边可能几小时才刷新。
 
 ### 生成链路
 
-1. `GET /v1/me/coins/transactions?reason=receive_reward` 逐页翻完(50 笔/页,5 页一批并发),按 `from_user` 聚合金币与笔数,排除自己打赏自己,按 `id` 去重;
-2. 对要展示的人各查一次 `GET /v1/users/:name`,以主页当前头像为准(流水里的头像是打赏那一刻的快照);
-3. 头像走 2libra 头像域的 Cloudflare 图片缩放(`r2.2libra.com/cdn-cgi/image/width=<px>,format=webp/avatars/...`,单张约 5 KB),内联成 data URI —— SVG 用 `<img src>` 嵌进 README 后浏览器不再加载任何外部资源;
-4. 按档位(≥1000 金币 96px、≥500 72px、其余 56px)算版式,输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换;
-5. 把 SVG 直接回给页面(预览 + 下载);`upload: true` 时才用 GitHub contents API 提交 `wall.svg` 与 `meta.json`(已存在的文件先读 sha 再 PUT,即原地覆盖)。
+1. `GET /v1/me/notifications?type=get_reward&page=<n>&limit=50` 逐页翻完(5 页一批并发),按 `from_user` 聚合金币与笔数,排除自己打赏自己,按通知 `id` 去重;
+2. 通知里的 `from_user.avatar_url` 就是当前头像,不再逐人查 `/v1/users/:name`(子请求因此从「页数 + 2 × 人数」降到「页数 + 人数」);
+3. 头像走 2libra 头像域的 Cloudflare 图片缩放(`r2.2libra.com/cdn-cgi/image/width=<px>,format=webp,anim=false/avatars/...`,单张约 2–5 KB),内联成 data URI —— SVG 用 `<img src>` 嵌进 README 后浏览器不再加载任何外部资源;
+4. 按这张墙的实际金额区间自动切档(见下),输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换,页脚固定为左下线上路径 + 右下更新时间;
+5. 没有可用头像的人(上游 `avatar_url` 为空,或缩放后仍超 120 KB、下载失败)画 jdenticon 默认头像:图案由用户名哈希得到,同一个人每次生成都一致,内联成 `<g>` 路径而不是 `<image>`,只多几百字节;
+6. SVG 直接回给页面(预览 + 下载)。头像全部内联在 SVG 里,所以拿到响应时图片已经是完整的,前端等 `<img>` 渲染完才放开下载与上传。
 
-PNG 导出在浏览器里完成:把深色媒体查询固定成浅色、填白底、按 2 倍尺寸画到 canvas。这样既能出高清图,又不必在 Worker 里塞中文字体。
+### 档位怎么切(`planTiers`)
 
-### 路径规则
+不同用户被打赏的量级差很多,写死 ≥1000 / ≥500 这种绝对金额会让量级小的墙几乎全员同尺寸、量级大的墙高档位无人。所以档位完全由**这一墙自己的区间**算出来:
 
-```
-sponsors/<用户名>/<域名>/wall.svg
-sponsors/<用户名>/<域名>/meta.json
-```
+- 区间取 `[100, 最高累计打赏]`,100 是打赏下限,也是最低档的地板;
+- 在区间上做**等比(对数)三等分**得到两个候选分界。不用等差,因为打赏总额天然长尾,等差会把绝大多数人压进最低一档;
+- 每个分界必须比下一档地板高出 **1.5 倍**,挤不出来就直接丢掉这一档 —— 区间窄时自动退化成 2 档甚至 1 档,不会出现「105 和 100 分两档」;
+- 只保留**真的有人的档**,档数决定头像尺寸:1 档全 56px、2 档 56/72、3 档 56/72/96。掉档不会把整面墙放大。
 
-路径只由「用户名 + 域名」决定,不含时间戳:同一域名重复生成会覆盖同一个文件,嵌进 README 的链接永远不变。域名会归一化(去协议、路径、端口与 `www.` 前缀,小写),`https://Blog.Example.com/x` 与 `blog.example.com` 落到同一目录。
+| 这张墙的金额区间(举例) | 切出来的档 |
+| --- | --- |
+| 全是 100 | 1 档:全 56 |
+| 100 / 120 | 1 档(拉不开 1.5 倍,不硬拆) |
+| 100 / 300 | 2 档:≥209 72,其余 56 |
+| 100 / 250 / 500 / 1000 | 3 档:≥465 96、≥216 72、其余 56 |
+| 100 / 3000(中段没人) | 2 档:≥966 72,其余 56 —— 空档不画 |
+| 100 / 3000 / 30000 | 3 档:≈4482 96、≈670 72,其余 56 |
 
-上传后返回三种地址:jsDelivr CDN(README 用)、GitHub raw(缓存短)、GitHub 网页。
+金额不足 100 的脏数据不会丢人,统一兜进最低一档(`groupByTier` 的 fallback)。
+
+常量、算法伪代码、不变量、改法清单与坑见 [`docs/sponsor-wall-tiers.md`](docs/sponsor-wall-tiers.md)。
 
 ### 接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, repo, maxSponsors, maxPages }`;`uploadEnabled` 才代表能上传 |
-| `GET` | `/api/sponsor-wall/walls` | 当前用户已上传的墙(读仓库目录 + 各自的 `meta.json`),未配仓库时 503 |
-| `POST` | `/api/sponsor-wall/generate` | 请求体 `{ domain, title, github, width, maxSponsors, upload? }`;默认 `upload: false`,只返回 `svg` 与统计,`urls`/`commit` 为 `null` |
+| `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
+| `POST` | `/api/sponsor-wall/generate` | 无需请求体,返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
+| `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, ticket }`(PNG 的 base64 + 生成时签发的凭据),返回图床直链与稳定地址 |
+| `GET` | `/sponsor-wall/image/<用户名>.svg` | 稳定地址:按用户名代理最新一张图,没映射时 404 |
 
-接口都不接受图片。`generate` 需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:economy`;要求上传但服务端没配仓库时 503,页面会提示先下载自行托管。
+生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:me`(通知列表);没配图床密钥时 `publish` 回 503,页面只留下载。
+
+上传要求带上生成时签发的 `ticket`(HMAC,10 分钟有效,含用户名/时间/人数)。PNG 是浏览器栅格化的,Worker 看不到像素,只能靠这张凭据确认「这个人刚真的生成过一次」,并把上传记到正确的用户名下;凭据与登录账号不一致会被拒绝。
 
 ### 部署配置
 
-预览与下载不需要任何 GitHub 配置;只有上传需要下面两步。
+生成与下载不需要任何图床配置;上传与稳定地址需要两步。
 
-1. 建一个只放生成物的公开仓库(默认 `vhxubo/2libra-assets`),目录由服务端创建,不需要手工初始化。
-2. 建 fine-grained PAT,权限只需该仓库的 **Contents: Read and write**,写入 secret:
+1. 在图床后台的「API 设置 → Token 列表」拿一个 token(确认有效期),写入 secret:
 
    ```sh
-   npx wrangler secret put GITHUB_TOKEN
-   npx wrangler secret put SPONSOR_WALL_REPO   # 可选,默认 vhxubo/2libra-assets
-   npx wrangler secret put SPONSOR_WALL_BRANCH # 可选,默认 main
+   npx wrangler secret put SPONSOR_WALL_IMAGE_TOKEN
    npx wrangler deploy
    ```
 
-3. 可选变量:`SPONSOR_WALL_CDN_BASE`(换成自建 CDN 前缀)、`SPONSOR_WALL_MAX_PAGES`(默认 40)、`SPONSOR_WALL_MAX_SPONSORS`(默认 60,上限 100)。
-4. 可选 KV:`npx wrangler kv namespace create SPONSOR_WALL_KV`,在 `wrangler.jsonc` 加 `kv_namespaces` 绑定。绑定后头像按 URL 缓存 7 天(重复生成几乎不再拉头像),并给同一账号加冷却(预览 5 秒、上传 30 秒)。
+2. 建 KV 命名空间,把 id 填进 `wrangler.jsonc` 的 `kv_namespaces` 绑定(文件里已留好注释):
+
+   ```sh
+   npx wrangler kv namespace create SPONSOR_WALL_KV
+   npx wrangler deploy
+   ```
+
+   绑定后同时用于两条链路:`用户名 → 最新图`的映射,以及头像 data URI 的 7 天缓存(重复生成几乎不再拉头像)。
+
+   不绑 KV 也能上传与下载,只是拿不到 `/sponsor-wall/image/<用户名>.svg` 这个稳定地址,页面会提示改用图床直链。
 
 ### 限制与已知取舍
 
-- **子请求预算**:单次生成约 `页数 + 2 × 人数 + 4` 次子请求。免费套餐 50 次只够小墙(约 4 页、10 人);默认 40 页 + 60 人约 164 次,需要 Workers Paid(1000 次)与更长的 CPU 时间。超出时页面会提示,也可调低 `SPONSOR_WALL_MAX_PAGES` / `SPONSOR_WALL_MAX_SPONSORS`。
-- **PNG 由浏览器导出**:服务端只产出 SVG。Worker 里没有 sharp,resvg-wasm 又要额外塞一份中文字体(数 MB),超出体积预算;浏览器自带字体与渲染器,导出 2 倍图更省事。PNG 固定浅色(公众号 / 知乎这类平台不吃深色),要深色请下载 SVG 或用深色主题的浏览器。
-- **jsDelivr 缓存约 12 小时**:刚上传的图在 CDN 上可能还是旧的;页面预览走本地渲染或 GitHub raw,并带 `?v=<commit>` 绕过缓存。急用时可临时访问 `@<commit-sha>`。
-- **头像回查失败不影响出图**:查不到就退回流水快照,再失败画首字母占位图。
+- **子请求预算**:单次生成约 `页数 + 人数 + 4` 次子请求。免费套餐 50 次只够小墙(约 4 页、10 人);默认 40 页 + 60 人约 104 次,仍然需要 Workers Paid(1000 次)与更长的 CPU 时间。
+- **PNG 由浏览器导出**:服务端只产出 SVG。Worker 里没有 sharp,resvg-wasm 又要额外塞一份中文字体(数 MB),超出体积预算;浏览器自带字体与渲染器,导出 2 倍图更省事。PNG 固定浅色(公众号 / 知乎这类平台不吃深色),要深色请下载 SVG。
+- **稳定地址缓存 1 分钟**:自己域名下最多晚 1 分钟;GitHub 的图片代理缓存更久,刚换图可能还看到旧版。
+- **头像回查失败不影响出图**:查不到就退回流水快照,再失败画 jdenticon 默认头像(由用户名生成的图案)。
 
 ### 故障排查
 
 | 现象 | 原因 |
 | --- | --- |
 | 页面显示「赞助墙暂未开放」 | 没配 `AUTH_SESSION_KEY`(登录不可用),`/api/sponsor-wall/config` 返回 `enabled: false` |
-| 页面没有「生成并上传」按钮 | 没配 `GITHUB_TOKEN`,`uploadEnabled: false`,预览与下载仍可用 |
-| `GitHub 令牌没有写入该仓库的权限` | PAT 没勾 Contents: Read and write,或没授权到目标仓库 |
-| `GitHub 仓库或分支不存在` | `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` 写错,或仓库还没建 |
-| 图片里有人只有首字母 | 头像下载失败或超过 120 KB 体积上限,已降级为占位图 |
+| 页面没有「上传成固定链接」 | 没配 `SPONSOR_WALL_IMAGE_TOKEN`,`uploadEnabled: false`,下载仍可用 |
+| `图床上传失败:...` | 图床侧的 token 失效、文件类型被禁或 IP 受限,按提示文字处理 |
+| 稳定地址 404 | 还没上传过,或没绑 `SPONSOR_WALL_KV` |
+| 图片里有人是几何图案 | 上游没给头像(`avatar_url` 为 null),或缩放后仍超过 120 KB、下载失败 —— 这些人画 jdenticon 默认头像;页面会显示「头像已内联 n/m 张」 |
+| 动图头像曾经加载不出来 | 已修:缩放参数加 `anim=false` 只取第一帧(不加时动图 webp 有 200 KB–350 KB,会被体积上限丢弃) |
 | 生成很慢或 500 | 子请求 / CPU 超预算,见上方「限制与已知取舍」 |
 
 ## 目录结构
@@ -205,14 +239,16 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   userBadges.ts          # 通过开放 API /v1/users/:name/badges 取已获得徽章 code
   userProgress.ts        # 通过 /v1/users/:name/about 取全量个人常量并归一化为数值
   activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
-  sponsorWall/           # 赞助墙:服务端生成 SVG 并提交到 GitHub
-    routes.ts            # /api/sponsor-wall/* 路由、会话校验、冷却与错误映射
-    generate.ts          # 生成编排:扫流水 → 补头像 → 渲染 → 提交 → 返回 CDN 地址
-    sponsors.ts          # 收到的打赏流水翻页聚合 + 头像回查
-    avatars.ts           # 头像走 2libra 图片缩放后内联成 data URI(带可选 KV 缓存)
-    render.ts            # 版式计算与 SVG 渲染(迁移自 2libra-sponsor-wall)
-    github.ts            # contents API:读 sha、PUT 覆盖、列目录、读 meta
-    paths.ts             # 用户名 + 域名 → 固定仓库路径与三种地址
+  sponsorWall/           # 赞助墙:服务端生成 SVG,上传走 EasyImages 图床
+    routes.ts            # /api/sponsor-wall/* 路由、稳定地址、会话校验与冷却
+    generate.ts          # 生成编排:扫流水 → 补头像 → 内联头像 → 渲染 SVG
+    sponsors.ts          # 收到的打赏通知(`type=get_reward`)翻页聚合
+    avatars.ts           # 头像走 2libra 图片缩放(动图取首帧)后内联成 data URI(带可选 KV 缓存)
+    identicon.ts         # 无头像时用 jdenticon 按用户名生成默认头像(内联成 <g>,不额外发请求)
+    render.ts            # 版式计算与 SVG 渲染(左下线上路径 / 右下更新时间)
+    imageHost.ts         # EasyImages 图床:PNG 校验 + multipart 上传
+    latest.ts            # KV 里的「用户名 → 最新一张图」映射
+    paths.ts             # 用户名 → 稳定地址(/sponsor-wall/image/<用户名>.svg)
     config.ts            # 环境变量解析(仓库、分支、上限)
     types.ts             # 共享类型
   session.ts             # 会话令牌签发/校验(HMAC 签名 cookie)
@@ -222,8 +258,8 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
 public/                  # favicon、manifest.webmanifest、icons/(PWA 图标)、sw.js(PWA Service Worker)
 src/
   app/                   # 应用外壳:导航、页脚、路由、主题切换按钮
-  components/            # 共享组件:ui/(shadcn 风格)、Pagination
-  lib/                   # theme.ts(主题读写)、pwa.ts(SW 注册)、userDataCache.ts(个人数据缓存:内存 + localStorage)、useOverflowTitle.ts、utils.ts
+  components/            # 共享组件:ui/(shadcn 风格)、Pagination、Avatar(无头像时用 identicon)
+  lib/                   # theme.ts(主题读写)、pwa.ts(SW 注册)、identicon.ts(jdenticon 默认头像)、userDataCache.ts(个人数据缓存:内存 + localStorage)、useOverflowTitle.ts、utils.ts
   features/auth/         # 登录业务模块
     types.ts oauth.ts    # 类型与纯函数(授权地址、state 存取、回调解析)
     AuthContext.tsx      # 会话状态 Provider(login/logout/refresh)
@@ -254,10 +290,10 @@ src/
     components/KindPieChart.tsx # 去向构成环形饼图(Recharts)与图例
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
-  features/sponsor-wall/ # 赞助墙页(登录后填域名 → 生成 → 展示 CDN 链接与 Markdown 片段)
+  features/sponsor-wall/ # 赞助墙页(登录后一个按钮生成 → 下载或上传成固定链接)
     api.ts types.ts      # 接口调用与数据形状
     download.ts          # SVG → 2 倍 PNG(浏览器 canvas 导出)与 SVG 下载
-    SponsorWallPage.tsx  # 页面:表单、预览、下载、上传与已上传列表
+    SponsorWallPage.tsx  # 页面:生成、预览、下载、上传与稳定链接
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
   test/setup.ts          # Vitest 测试环境准备
 ```
@@ -269,7 +305,7 @@ src/
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
 | `/interactions` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情;旧路径 `/tips` 重定向至此) |
-| `/sponsor-wall` | 赞助墙(登录后填域名 → 服务端生成并上传 GitHub,返回 CDN 链接) |
+| `/sponsor-wall` | 赞助墙(登录后一键生成,可下载或上传成固定链接) |
 | `/gif-maker` | GIF 工具 |
 | `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
 | `/auth/callback` | OAuth 授权回跳处理(无界面内容,完成后跳回图鉴) |
@@ -314,6 +350,8 @@ src/
 
 scope 基础只需两个:`profile` 覆盖 `/v1/me`,`read` 覆盖公开读端点。`read` 是必需的 —— 个人介绍 `GET /v1/users/:userName/about` 属于 read 端点,只带 `profile` 的令牌会被判 `403 insufficient_scope`(匿名反而可读,所以少一个 scope 的表现是「匿名能看、登录后 502」)。重新授权是整体替换,两个 scope 要一起申请。
 
+赞助墙与「收到的打赏」都读通知列表(`/v1/me/notifications`,打赏通知 `type=get_reward`),需要 `read:me`:赞助墙用 `login({ notifications: true })`,互动统计用 `login({ economy: true, notifications: true })`(流水 + 通知,一次授权两个 scope),与金币流水的 `read:economy` 互不替代。
+
 查看「慷慨解囊」的打赏去向还要读金币流水,需要额外的 `read:economy`。这属于「能看我的每一笔金币收支」,没有混进普通登录:用户在详情里主动点「授权查看」时,`login({ economy: true })` 才会申请 `read profile read:economy`。授权前会把当前页面(含 `?badge=open_handed`)记进 sessionStorage,回跳后原样返回;缺少该 scope 时 `/api/auth/activity-stats` 返回 `403 insufficient_scope`,面板展示「授权查看」而不是报上游故障。
 
 Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
@@ -343,7 +381,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 ### 互动明细(慷慨解囊 / 温暖的人 / 观点不错,登录后)
 
-三枚「看行为」的徽章在详情弹窗里各带一块明细,数据都来自同一条金币流水(`GET /v1/me/coins/transactions`),只是 `reason` 与筛选口径不同:
+三枚「看行为」的徽章在详情弹窗里各带一块明细。打赏支出与表情来自金币流水(`GET /v1/me/coins/transactions`),收到的打赏改读打赏通知(`GET /v1/me/notifications?type=get_reward`),口径见下表:
 
 | 徽章 | 面板 | 流水 reason | 口径 |
 | --- | --- | --- | --- |
@@ -353,7 +391,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 榜单里的帖子和评论可以点回 2libra 对应页面;只有「观点不错」(收到的表情)能拿到给表情的人,用户名可以点开对方主页(`https://2libra.com/user/{username}/about`)。
 
-开放 API 没有打赏 / 表态列表或聚合端点,只能按 `reason` 翻金币流水(每页固定 50 条,无 `limit` 参数,T+1 落库)。为了避免 Workers 子请求上限,`/api/auth/activity-stats` 一次只扫描 40 页(2000 笔),返回 `nextPage`;前端 `useActivityStats` 续拉后续分段,按「同 key 合并金额与笔数、重排」拼接榜单。聚合口径:
+打赏支出与表情仍按 `reason` 翻金币流水(每页固定 50 条,无 `limit` 参数,T+1 落库);**收到的打赏**改读通知接口(`type=get_reward`,每页 ≤50 条),通知里直接带打赏人当前头像、帖子标题、评论摘录与落点,不用再逐人回查主页。为了避免 Workers 子请求上限,`/api/auth/activity-stats` 一次只扫描 40 页(2000 条),返回 `nextPage`;前端 `useActivityStats` 续拉后续分段,按「同 key 合并金额与笔数、重排」拼接榜单。聚合口径:
 
 - **构成**:`relate_comment` 非空或路径带 `commentId` / `#comment` 视为评论打赏;`/rss`、`/article`、`/blog` 前缀视为文章;其余 `/post`、`/topic` 视为帖子,推断不出的归入「其他」。
 - **落点**:按 `relate_path` 合并,同一帖子/评论多次打赏累加;标题优先 `relate_title`,评论附 `relate_comment` 摘录。
@@ -363,22 +401,22 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 **多页合并**:榜单只在每段内排好序,真正的前 N 必须跨段合并后再排。因此 Worker 每段每个榜单返回前 300 条(而不是展示用的前 10 条),前端合并时只做「同 key 累加」不做截断,渲染时才取前 5 —— 若合并阶段截断到前 10,同一对象分散在多段时每段都进不了前 10、合计却可能是第一,会被静默丢掉。续拉上限为 60 段(12 万笔),覆盖上万条记录的账号;到顶仍未扫完时标记 `truncated` 并在面板上说明覆盖范围,`nextPage` 不前进时也会主动停下避免死循环。中途某一段失败(例如上游限流)时保留已扫描的部分并同样标注覆盖比例,只有第一段就失败才整块报错——权限与登录态问题因此不会被部分数据掩盖。
 
-面板只在打开该徽章详情时按需拉取,未登录展示登录入口,缺少 `read:economy` 时引导「授权查看」,401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。缓存策略见下方「互动明细的按天缓存」。
+面板只在打开该徽章详情时按需拉取,未登录展示登录入口,缺少 `read:economy` / `read:me` 时引导「授权查看」(重新授权会两个 scope 一起申请),401 引导重新登录,其余错误提供重试。数据拉取失败不影响徽章本身的条件与进展展示。缓存策略见下方「互动明细的按天缓存」。
 
 ### 互动统计页(`/interactions`)
 
-独立页面,分四个方向统计打赏与表情互动,数据都来自金币流水。头部并排展示四个方向的汇总,明细按「我打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情」四个 tab 切换,同一时间只渲染当前 tab 的内容:
+独立页面,分四个方向统计打赏与表情互动:打赏支出与表情来自金币流水,收到的打赏来自通知接口。头部并排展示四个方向的汇总,明细按「我打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情」四个 tab 切换,同一时间只渲染当前 tab 的内容:
 
 - **头部汇总**:四个方向各一张卡片(打赏看金币合计、笔数、平均每笔;表情看次数、流水合计金币),均带时间跨度与最近一笔,下方统一标注数据截至日期。
 - **我打赏给他人**(`reason=send_reward`):按金币从多到少列出前 20 个落点(帖子与评论可点回 2libra 原文),以及帖子 / 评论 / 文章 / 其他的去向构成环形饼图。
-- **他人打赏给我**(`reason=receive_reward`):列出打赏人排名(头像 + 用户名,可点开对方主页)与收到的打赏落在哪。
+- **他人打赏给我**(通知 `type=get_reward`):列出打赏人排名(头像 + 用户名,可点开对方主页)与收到的打赏落在哪;头像直接用通知里的当前值。
 - **我送出的表情**(`reason=send_reaction`):按次数从多到少列出送出最多的落点,以及帖子 / 评论 / 文章的去向构成环形饼图。
 - **我收到的表情**(`reason=get_reaction`):列出谁给的表情最多(头像 + 用户名,可点开对方主页)与收到表情最多的落点。
-- **数据截至**:金币流水是 T+1 落库,今天发生的互动当天统计不到,页面固定标注「数据截至 <前一天>」;扫到上限仍未扫完时额外说明覆盖比例。
+- **数据截至**:金币流水是 T+1 落库,打赏支出与表情的今天互动当天统计不到;收到的打赏走通知是实时数据。页面固定标注「数据截至 <前一天>」,扫到上限仍未扫完时额外说明覆盖比例。
 
 方向之间的口径不同:打赏支出与送出的表情只记录落点(帖子或评论),流水里没有被打赏 / 被表态的人,所以只有落点排名;收到的打赏与收到的表情带对手方(`from_user`,打赏缺失时退回文档里的 `reward_user`),因此能给出对方用户名。同一帖子或评论的多次互动会合并。榜单主指标随方向切换——打赏按金币排,表情按次数排,构成占比也用对应口径计算。去向构成用 Recharts 环形饼图(`components/KindPieChart.tsx`)呈现:圆环中心是构成合计,图例逐项给出笔数、金币与占比,分片配色取主题变量 `--color-chart-*`,深色模式自动换色。
 
-页面与徽章详情共用 `features/economy` 的数据层和同一份缓存(`2libra:activity-stats:{用户名}:reward:-`),收到的打赏、送出与收到的表情分别另存 `...:reward_in:-`、`...:reaction_out:-`、`...:reaction_in:-`;同一天内不会因为「先看面板再看页面」而重复扫描流水,缓存按自然日失效,跨零点重新统计一次,也可点「刷新」强制回源。四个方向分两批拉取(打赏两个方向先跑,表情两个方向等它们落定后再拉),避免四份流水同时翻页被上游限流;表情侧单独失败时只在对应 tab 内提示重试,不影响已拿到的打赏数据。未登录展示登录入口,缺少 `read:economy` 时引导授权,两者都只读流水。
+页面与徽章详情共用 `features/economy` 的数据层和同一份缓存(`2libra:activity-stats:{用户名}:reward:-`),收到的打赏、送出与收到的表情分别另存 `...:reward_in:-`、`...:reaction_out:-`、`...:reaction_in:-`;同一天内不会因为「先看面板再看页面」而重复扫描流水,缓存按自然日失效,跨零点重新统计一次,也可点「刷新」强制回源。四个方向分两批拉取(打赏两个方向先跑,表情两个方向等它们落定后再拉),避免四份流水同时翻页被上游限流;表情侧单独失败时只在对应 tab 内提示重试,不影响已拿到的打赏数据。未登录展示登录入口,缺少 `read:economy` / `read:me` 时引导授权(两个 scope 一起申请),两者都只读数据。
 
 ### 个人数据缓存与刷新
 
@@ -421,7 +459,7 @@ npx wrangler deploy
 
 未配置 secret 时站点其余功能不受影响,仅登录入口显示「登录暂未开放」。
 
-赞助墙的**上传**功能另需 `GITHUB_TOKEN`(以及可选的 `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` / `SPONSOR_WALL_CDN_BASE` / `SPONSOR_WALL_MAX_*`),配置方式见上方「赞助墙」小节;不配时页面仍可预览与下载,只是没有上传入口。
+赞助墙的**上传**功能另需 `SPONSOR_WALL_IMAGE_TOKEN`(EasyImages 图床的 token),稳定地址还需一个 `SPONSOR_WALL_KV` 绑定,配置方式见上方「赞助墙 → 部署配置」;不配时页面仍可生成与下载,只是没有上传入口与固定链接。
 
 ## 部署(其他静态托管)
 

@@ -55,6 +55,62 @@ function pageResponse(
   })
 }
 
+interface NotificationOptions {
+  amount: number
+  title?: string | null
+  path?: string | null
+  comment?: string | null
+  from?: { id?: string; username?: string; avatar?: string | null } | null
+  /** 分身通知：from_user 为 null，名字与头像只在 payload.alias_*。 */
+  alias?: { id?: string; username?: string; avatar?: string | null } | null
+  createdAt?: string
+}
+
+function notification(options: NotificationOptions) {
+  const from =
+    options.from === null
+      ? null
+      : {
+          id: options.from?.id ?? 'u-alice',
+          username: options.from?.username ?? 'alice',
+          avatar_url: options.from?.avatar ?? 'https://r2.2libra.com/avatars/aa/alice.gif',
+        }
+  const alias = options.alias ?? null
+  return {
+    id: `nt-${Math.random().toString(36).slice(2)}`,
+    type: 'get_reward',
+    from_user_id: alias?.id ?? from?.id ?? null,
+    from_user: from,
+    payload: {
+      amount: options.amount,
+      path: options.path ?? null,
+      postTitle: options.title ?? null,
+      commentText: options.comment ?? null,
+      rewardType: options.comment === undefined ? 'post' : 'comment',
+      alias_username: alias?.username ?? null,
+      alias_avatar_url: alias?.avatar ?? null,
+    },
+    created_at: options.createdAt ?? '2026-11-11T02:14:33.000Z',
+  }
+}
+
+function notificationResponse(
+  list: unknown[],
+  meta: { total?: number; totalPages?: number; page?: number } = {},
+): Response {
+  return Response.json({
+    c: 0,
+    m: '请求成功',
+    d: {
+      list,
+      total: meta.total ?? list.length,
+      page: meta.page ?? 1,
+      limit: 50,
+      total_pages: meta.totalPages ?? 1,
+    },
+  })
+}
+
 function pageFromUrl(input: RequestInfo | URL): number {
   const url = new URL(String(input))
   return Number(url.searchParams.get('page'))
@@ -160,36 +216,40 @@ describe('fetchActivityStatsChunk', () => {
     expect(stats.firstAt).toBe('2026-11-11T02:14:33.000Z')
   })
 
-  it('收到的打赏：只统计收入，并按打赏人累计', async () => {
-    const items = [
-      item({
+  it('收到的打赏：改读通知接口，只统计收入并按打赏人累计', async () => {
+    const list = [
+      notification({
         amount: 200,
-        reason: 'receive_reward',
         title: '我的帖子',
         path: '/post/dev/abc',
-        from: { id: 'u2', username: 'alice' },
+        from: { id: 'u2', username: 'alice', avatar: 'https://r2.2libra.com/avatars/aa/new.gif' },
       }),
-      item({
+      notification({
         amount: 50,
-        reason: 'receive_reward',
         title: '我的评论',
         path: '/post/dev/abc?commentId=c1',
+        comment: '写得好',
         from: { id: 'u2', username: 'alice' },
       }),
-      // 站内展示用的是 from_user，文档里的 reward_user 作为兜底
-      item({
+      // 分身通知：from_user 为 null，对象来自 payload.alias_*
+      notification({
         amount: 100,
-        reason: 'receive_reward',
         title: '我的帖子',
         path: '/post/dev/abc',
-        rewardUser: { id: 'u3', username: 'bob' },
+        from: null,
+        alias: { id: 'u3', username: 'bob', avatar: 'https://r2.2libra.com/avatars/bb/bob.webp' },
       }),
-      // 支出方向的不算收入
-      item({ amount: -80, reason: 'receive_reward', path: '/post/dev/abc' }),
+      // 金额非正的通知不算收入
+      notification({ amount: -80, path: '/post/dev/abc' }),
     ]
+    const calls: string[] = []
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      expect(reasonFromUrl(input)).toBe('receive_reward')
-      return pageResponse(items, { total: 4, totalPages: 1 })
+      const url = String(input)
+      calls.push(url)
+      expect(url).toContain('/me/notifications')
+      expect(new URL(url).searchParams.get('type')).toBe('get_reward')
+      expect(new URL(url).searchParams.get('limit')).toBe('50')
+      return notificationResponse(list, { total: 4, totalPages: 1 })
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -198,6 +258,8 @@ describe('fetchActivityStatsChunk', () => {
       self: { id: 'u1', username: 'jimmy' },
     })
 
+    // 不再碰金币流水
+    expect(calls.some((url) => url.includes('/coins/transactions'))).toBe(false)
     expect(stats).toMatchObject({
       type: 'reward_in',
       totalCount: 4,
@@ -206,10 +268,22 @@ describe('fetchActivityStatsChunk', () => {
     })
     // 打赏没有表情维度
     expect(stats.byEmoji).toEqual([])
+    // 通知直接带头像（当前值，不用再查主页）
     expect(stats.topRecipients.map((person) => person.username)).toEqual(['alice', 'bob'])
-    expect(stats.topRecipients[0]).toMatchObject({ count: 2, coins: 250 })
+    expect(stats.topRecipients[0]).toMatchObject({
+      count: 2,
+      coins: 250,
+      avatarUrl: 'https://r2.2libra.com/avatars/aa/new.gif',
+    })
+    expect(stats.topRecipients[1]).toMatchObject({
+      coins: 100,
+      avatarUrl: 'https://r2.2libra.com/avatars/bb/bob.webp',
+    })
     expect(stats.topTargets[0]).toMatchObject({ path: '/post/dev/abc', count: 2, coins: 300 })
-    expect(stats.byKind).toEqual([{ kind: 'post', count: 2, coins: 300 }, { kind: 'comment', count: 1, coins: 50 }])
+    expect(stats.byKind).toEqual([
+      { kind: 'post', count: 2, coins: 300 },
+      { kind: 'comment', count: 1, coins: 50 },
+    ])
   })
 
   it('发出的表情：只统计 ❤️，byEmoji 仍保留全部类型供识别失败时提示', async () => {

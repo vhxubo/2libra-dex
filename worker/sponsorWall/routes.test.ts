@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from '../index'
-import { encodeBase64Utf8 } from './base64'
 import { createSessionToken } from '../session'
 import { sealTokens } from '../tokens'
 import type { SponsorWallKV } from './config'
+import { signTicket } from './ticket'
 
 const SECRET = 'session-secret'
 
@@ -24,6 +24,10 @@ const user = {
   level: 11,
 }
 
+/** 只带 PNG 头的最小合法图片（8 字节魔数）。 */
+const PNG_BASE64 = 'iVBORw0KGgo='
+const IMAGE_URL = 'https://pic.mxpy.cn/i/2026/12/09/abc.png'
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -38,15 +42,15 @@ async function sessionCookie(): Promise<string> {
       refresh_token: 'refresh-token',
       token_type: 'Bearer',
       expires_in: 3600,
-      scope: 'read profile read:economy',
+      scope: 'read profile read:me',
     },
     SECRET,
   )
   return `session=${await createSessionToken(user, SECRET, sealed)}`
 }
 
-function postGenerate(body: unknown, cookie?: string): Request {
-  return new Request('https://example.com/api/sponsor-wall/generate', {
+function post(path: string, body: unknown, cookie?: string): Request {
+  return new Request(`https://example.com${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -60,18 +64,18 @@ function postGenerate(body: unknown, cookie?: string): Request {
 function stubUpstream() {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string, init?: RequestInit) => {
-      if (input.includes('/me/coins/transactions')) {
+    vi.fn(async (input: string) => {
+      if (input.includes('/me/notifications')) {
         return jsonResponse({
           c: 0,
           d: {
-            items: [
+            list: [
               {
                 id: 't1',
-                reason: 'receive_reward',
-                amount: 120,
+                type: 'get_reward',
                 created_at: '2026-12-01T00:00:00.000Z',
                 from_user: { id: 'u1', username: 'alice', avatar_url: null },
+                payload: { amount: 120, rewardType: 'post' },
               },
             ],
             total: 1,
@@ -79,16 +83,25 @@ function stubUpstream() {
           },
         })
       }
-      if (input.includes('/users/alice')) {
-        return jsonResponse({ c: 0, d: { username: 'alice', avatar_url: null } })
-      }
-      if (input.includes('api.github.com')) {
-        if (init?.method === 'PUT') return jsonResponse({ commit: { sha: 'sha-1' } })
-        return jsonResponse({ message: 'Not Found' }, 404)
-      }
       throw new Error(`unexpected fetch ${input}`)
     }),
   )
+}
+
+/** 生成时服务端签的凭据；上传端必须带上同一张。 */
+function ticketFor(username = 'vhxubo'): Promise<string> {
+  return signTicket(SECRET, { username, updatedAt: '2026-12-09 12:00', sponsors: 3 })
+}
+
+function memoryKv(): SponsorWallKV & { store: Map<string, string> } {
+  const store = new Map<string, string>()
+  return {
+    store,
+    get: async (key) => store.get(key) ?? null,
+    put: async (key, value) => {
+      store.set(key, value)
+    },
+  }
 }
 
 afterEach(() => {
@@ -96,167 +109,253 @@ afterEach(() => {
 })
 
 describe('GET /api/sponsor-wall/config', () => {
-  it('没配仓库时仍可预览，只是 uploadEnabled=false', async () => {
+  it('没配图床密钥时仍可生成，只是 uploadEnabled=false', async () => {
     const res = await worker.fetch(
       new Request('https://example.com/api/sponsor-wall/config'),
       baseEnv,
     )
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({
+    expect(await res.json()).toEqual({
       enabled: true,
       uploadEnabled: false,
-      repo: null,
+      width: 800,
       maxSponsors: 60,
+      pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
     })
   })
 
-  it('配置后回传仓库与上限', async () => {
+  it('配了密钥就能上传', async () => {
     const res = await worker.fetch(
       new Request('https://example.com/api/sponsor-wall/config'),
-      { ...baseEnv, GITHUB_TOKEN: 'gh', SPONSOR_WALL_MAX_SPONSORS: '30' },
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
     )
-    expect(await res.json()).toMatchObject({
-      enabled: true,
-      uploadEnabled: true,
-      repo: 'vhxubo/2libra-assets',
-      branch: 'main',
-      maxSponsors: 30,
-    })
+    expect(await res.json()).toMatchObject({ uploadEnabled: true })
   })
 })
 
 describe('POST /api/sponsor-wall/generate', () => {
-  it('默认不上传：返回 SVG 供前端展示与下载，不请求 GitHub', async () => {
+  it('返回 SVG 与固定页脚，不请求图床', async () => {
     stubUpstream()
     const res = await worker.fetch(
-      postGenerate({ domain: 'blog.example.com' }, await sessionCookie()),
+      post('/api/sponsor-wall/generate', {}, await sessionCookie()),
       baseEnv,
     )
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
-      uploaded: boolean
+      username: string
       svg: string
-      urls: unknown
-      commit: unknown
+      sponsors: number
+      footerUrl: string
+      updatedAt: string
+      ticket: string
     }
-    expect(body.uploaded).toBe(false)
-    expect(body.urls).toBeNull()
-    expect(body.commit).toBeNull()
+    expect(body.username).toBe('vhxubo')
+    expect(body.sponsors).toBe(1)
+    expect(body.footerUrl).toBe('https://2libra-dex.vhxubo.com/sponsor-wall')
+    expect(body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
     expect(body.svg).toContain('<svg')
     expect(body.svg).toContain('>alice<')
-  })
-
-  it('要求上传但没配仓库时 503', async () => {
-    stubUpstream()
-    const res = await worker.fetch(
-      postGenerate({ domain: 'a.com', upload: true }, await sessionCookie()),
-      baseEnv,
-    )
-    expect(res.status).toBe(503)
+    expect(body.svg).toContain('https://2libra-dex.vhxubo.com/sponsor-wall</text>')
+    // 上传凭据由服务端签发，客户端改不了里面的用户名/时间/人数
+    expect(body.ticket).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
   })
 
   it('没有会话时 401，且不请求上游', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const res = await worker.fetch(
-      postGenerate({ domain: 'a.com' }),
-      { ...baseEnv, GITHUB_TOKEN: 'gh' },
-    )
+    const res = await worker.fetch(post('/api/sponsor-wall/generate', {}), baseEnv)
     expect(res.status).toBe(401)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('域名非法时 400', async () => {
+  it('绑定 KV 后 5 秒内重复生成返回 429', async () => {
     stubUpstream()
-    const res = await worker.fetch(
-      postGenerate({ domain: '///' }, await sessionCookie()),
-      { ...baseEnv, GITHUB_TOKEN: 'gh' },
-    )
-    expect(res.status).toBe(400)
-  })
-
-  it('登录后生成并返回 CDN 地址', async () => {
-    stubUpstream()
-    const res = await worker.fetch(
-      postGenerate(
-        {
-          domain: 'blog.example.com',
-          title: '赞助墙',
-          github: '',
-          width: 800,
-          maxSponsors: 10,
-          upload: true,
-        },
-        await sessionCookie(),
-      ),
-      { ...baseEnv, GITHUB_TOKEN: 'gh' },
-    )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { urls: { svg: string }; folder: string; commit: string }
-    expect(body.folder).toBe('sponsors/vhxubo/blog.example.com')
-    expect(body.urls.svg).toBe(
-      'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main/sponsors/vhxubo/blog.example.com/wall.svg',
-    )
-    expect(body.commit).toBe('sha-1')
-  })
-
-  it('绑定 KV 后 30 秒内重复生成返回 429', async () => {
-    stubUpstream()
-    const store = new Map<string, string>()
-    const kv: SponsorWallKV = {
-      get: async (key) => store.get(key) ?? null,
-      put: async (key, value) => {
-        store.set(key, value)
-      },
-    }
-    const env = { ...baseEnv, GITHUB_TOKEN: 'gh', SPONSOR_WALL_KV: kv }
+    const env = { ...baseEnv, SPONSOR_WALL_KV: memoryKv() }
     const cookie = await sessionCookie()
-    const payload = { domain: 'blog.example.com', maxSponsors: 5 }
 
-    const first = await worker.fetch(postGenerate(payload, cookie), env)
-    expect(first.status).toBe(200)
-
-    const second = await worker.fetch(postGenerate(payload, cookie), env)
-    expect(second.status).toBe(429)
+    expect((await worker.fetch(post('/api/sponsor-wall/generate', {}, cookie), env)).status).toBe(
+      200,
+    )
+    expect((await worker.fetch(post('/api/sponsor-wall/generate', {}, cookie), env)).status).toBe(
+      429,
+    )
   })
 })
 
-describe('GET /api/sponsor-wall/walls', () => {
-  it('没有会话时 401', async () => {
+describe('POST /api/sponsor-wall/publish', () => {
+  it('没配图床密钥时 503', async () => {
     const res = await worker.fetch(
-      new Request('https://example.com/api/sponsor-wall/walls'),
-      { ...baseEnv, GITHUB_TOKEN: 'gh' },
+      post('/api/sponsor-wall/publish', { image: PNG_BASE64 }, await sessionCookie()),
+      baseEnv,
     )
-    expect(res.status).toBe(401)
+    expect(res.status).toBe(503)
   })
 
-  it('列出目录并读取 meta', async () => {
+  it('提交 PNG → 转存图床 → 写入用户名映射', async () => {
+    const formBodies: FormData[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.includes('pic.mxpy.cn')) {
+          formBodies.push(init?.body as FormData)
+          return jsonResponse({
+            result: 'success',
+            code: 200,
+            url: IMAGE_URL,
+            thumb: 'https://pic.mxpy.cn/thumb.png',
+            del: 'https://pic.mxpy.cn/del.php?hash=x',
+          })
+        }
+        throw new Error(`unexpected fetch ${input}`)
+      }),
+    )
+    const kv = memoryKv()
+    const env = { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token', SPONSOR_WALL_KV: kv }
+
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: PNG_BASE64, ticket: await ticketFor() },
+        await sessionCookie(),
+      ),
+      env,
+    )
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      url: IMAGE_URL,
+      thumb: 'https://pic.mxpy.cn/thumb.png',
+      updatedAt: '2026-12-09 12:00',
+      stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
+      stablePath: '/sponsor-wall/image/vhxubo.svg',
+    })
+
+    // 密钥走表单字段，不出现任何 URL 里；文件名带用户名
+    const form = formBodies[0]
+    expect(form?.get('token')).toBe('img-token')
+    const file = form?.get('image') as File
+    expect(file.type).toBe('image/png')
+    expect(file.name).toBe('sponsor-wall-vhxubo-202612091200.png')
+
+    expect(JSON.parse(kv.store.get('wall:latest:v1:vhxubo') ?? '{}')).toMatchObject({
+      url: IMAGE_URL,
+      updatedAt: '2026-12-09 12:00',
+      sponsors: 3,
+    })
+  })
+
+  it('没绑 KV 时仍上传，但稳定地址回 null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ result: 'success', code: 200, url: IMAGE_URL })),
+    )
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: PNG_BASE64, ticket: await ticketFor() },
+        await sessionCookie(),
+      ),
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
+    )
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ url: IMAGE_URL, stableUrl: null, stablePath: null })
+  })
+
+  it('不是 PNG 就拒绝，且不请求图床', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: btoa('not a png at all') },
+        await sessionCookie(),
+      ),
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
+    )
+    expect(res.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('图床返回 failed 时 502', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ result: 'failed', code: 205, message: '文件类型不允许' })),
+    )
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: PNG_BASE64, ticket: await ticketFor() },
+        await sessionCookie(),
+      ),
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
+    )
+    expect(res.status).toBe(502)
+    expect(await res.json()).toMatchObject({ message: '图床上传失败：文件类型不允许' })
+  })
+
+  it('凭据与登录账号不一致时 403', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: PNG_BASE64, ticket: await ticketFor('someone-else') },
+        await sessionCookie(),
+      ),
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
+    )
+    expect(res.status).toBe(403)
+  })
+
+  it('没有凭据时不接受上传', async () => {
+    const res = await worker.fetch(
+      post('/api/sponsor-wall/publish', { image: PNG_BASE64 }, await sessionCookie()),
+      { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
+    )
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ message: '缺少图片内容，请重新生成后再上传' })
+  })
+})
+
+describe('GET /sponsor-wall/image/<username>.svg', () => {
+  it('按用户名代理最新一张图', async () => {
+    const kv = memoryKv()
+    kv.store.set(
+      'wall:latest:v1:vhxubo',
+      JSON.stringify({ url: IMAGE_URL, updatedAt: '2026-12-09 12:00', sponsors: 3 }),
+    )
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string) => {
-        if (input.includes('/contents/sponsors/vhxubo?ref=main')) {
-          return jsonResponse([{ name: 'blog.example.com', type: 'dir' }])
-        }
-        if (input.includes('meta.json')) {
-          return jsonResponse({
-            encoding: 'base64',
-            content: encodeBase64Utf8(
-              JSON.stringify({ sponsors: 3, updated_at: '2026-12-09 12:00' }),
-            ),
+        if (input === IMAGE_URL) {
+          return new Response(new Uint8Array([137, 80, 78, 71]), {
+            headers: { 'content-type': 'image/png' },
           })
         }
         throw new Error(`unexpected fetch ${input}`)
       }),
     )
     const res = await worker.fetch(
-      new Request('https://example.com/api/sponsor-wall/walls', {
-        headers: { Cookie: await sessionCookie() },
-      }),
-      { ...baseEnv, GITHUB_TOKEN: 'gh' },
+      new Request('https://example.com/sponsor-wall/image/VHXubo.svg'),
+      { ...baseEnv, SPONSOR_WALL_KV: kv },
     )
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { walls: Array<{ domain: string; sponsors: number }> }
-    expect(body.walls).toHaveLength(1)
-    expect(body.walls[0]).toMatchObject({ domain: 'blog.example.com', sponsors: 3 })
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
+    expect(res.headers.get('x-wall-updated-at')).toBe('2026-12-09 12:00')
+  })
+
+  it('没有映射时 404', async () => {
+    const res = await worker.fetch(
+      new Request('https://example.com/sponsor-wall/image/nobody.svg'),
+      { ...baseEnv, SPONSOR_WALL_KV: memoryKv() },
+    )
+    expect(res.status).toBe(404)
+  })
+
+  it('路径非法时 404', async () => {
+    const res = await worker.fetch(
+      new Request('https://example.com/sponsor-wall/image/'),
+      { ...baseEnv, SPONSOR_WALL_KV: memoryKv() },
+    )
+    expect(res.status).toBe(404)
   })
 })

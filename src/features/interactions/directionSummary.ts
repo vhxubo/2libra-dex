@@ -1,7 +1,8 @@
 /**
  * 互动统计页（/interactions）的派生口径：打赏与表情两个方向各一份。
  *
- * 数据来自金币流水（打赏 `send_reward` / `receive_reward`，表情 `send_reaction` / `get_reaction`），
+ * 数据来自金币流水（打赏支出 `send_reward`、表情 `send_reaction` / `get_reaction`）
+ * 与打赏通知（收到的打赏 `type=get_reward`），
  * 上游是 T+1 落库：今天发生的互动当天统计不到，所以页面上的「数据截至」固定为前一天，
  * 缓存也按自然日对齐。
  */

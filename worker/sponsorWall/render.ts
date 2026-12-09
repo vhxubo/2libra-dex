@@ -8,8 +8,12 @@
  * - 不用 currentColor：SVG 作为图片渲染时拿不到宿主页面的颜色。
  *
  * 版式只留人：画面不写标题、档位标签、统计与页脚说明，不画分割线，
- * 头像按档位分大小，昵称居中挂在头像下方；只有左下链接与右下更新时间两行小字。
+ * 头像按档位分大小，昵称居中挂在头像下方；只有左下线上路径与右下更新时间两行小字。
+ *
+ * 没有真实头像的人不画首字母，而是画 jdenticon 生成的默认图案（见 identicon.ts）：
+ * 图案由用户名决定，同一个人每次生成都一致，一面墙上几十个默认头像也不会长成一排灰圆圈。
  */
+import { identiconCircle } from './identicon'
 import type { WallSponsor } from './types'
 
 const FONT =
@@ -29,8 +33,6 @@ interface Palette {
   name: string
   muted: string
   ring: string
-  ph: string
-  phText: string
 }
 
 const PALETTE: { light: Palette; dark: Palette } = {
@@ -40,8 +42,6 @@ const PALETTE: { light: Palette; dark: Palette } = {
     name: '#3d444d',
     muted: '#8c959f',
     ring: '#d0d7de',
-    ph: '#eaeef2',
-    phText: '#8c959f',
   },
   dark: {
     card: '#0d1117',
@@ -49,8 +49,6 @@ const PALETTE: { light: Palette; dark: Palette } = {
     name: '#c9d1d9',
     muted: '#6e7681',
     ring: '#30363d',
-    ph: '#21262d',
-    phText: '#6e7681',
   },
 }
 
@@ -63,16 +61,77 @@ export interface WallTier {
 export interface WallRenderConfig {
   width: number
   title: string
-  github: string
+  /** 左下角展示的赞助墙页面线上完整路径。 */
+  footerUrl: string
   tiers: WallTier[]
 }
 
-/** 默认三档：≥1000 金币 96px、≥500 72px、其余 56px；档位之间只靠头像大小区分。 */
-export const DEFAULT_TIERS: WallTier[] = [
-  { id: 't1000', minCoins: 1000, avatar: 96 },
-  { id: 't500', minCoins: 500, avatar: 72 },
-  { id: 'rest', minCoins: 1, avatar: 56 },
-]
+/** 单笔打赏不可能低于 100 金币，所以最低档的地板就定在 100。 */
+export const MIN_TIER_COINS = 100
+/** 头像尺寸（升序）：档位不够 3 个时从矮的往上取，只有一档时全墙都是 56。 */
+export const TIER_AVATARS = [56, 72, 96] as const
+/** 最多三档：再细分，头像尺寸也看不出差别。 */
+export const MAX_TIERS = TIER_AVATARS.length
+/** 相邻两档的最小倍差：100 与 105 不该算成两档。 */
+export const TIER_MIN_RATIO = 1.5
+
+function tierId(minCoins: number): string {
+  return `t${minCoins}`
+}
+
+/**
+ * 按「这一墙的实际金额区间」自动切档，不写死任何绝对金额。
+ *
+ * 1. 区间取 [100, 最高累计打赏]，最高打赏即为上界；
+ * 2. 在区间上按等比（对数）三等分 —— 不用等差，是因为打赏总额天然长尾，
+ *    等差会把 90% 的人挤进最低档，头像大小失去区分度；
+ * 3. 每个候选分界必须比上一档地板高出 TIER_MIN_RATIO 倍，挤不出来就丢掉这一档：
+ *    区间太窄时自动退化成 2 档甚至 1 档，不会出现「105 vs 100 就换尺寸」；
+ * 4. 只保留真的有人的档，头像按「从低到高」依次取 56/72/96 —— 掉档不会让整墙放大。
+ *
+ * 举例（同一套逻辑，区间不同结果不同；中段没人时会自然少一档）：
+ * - 全是 100 → 1 档（全 56）
+ * - 100…120  → 1 档（拉不开 1.5 倍，不硬拆）
+ * - 100…300  → 2 档（209+ 72，其余 56）
+ * - 100…1000 → 3 档（465+ 96、216+ 72、其余 56）
+ * - 100…5000 → 3 档（1358+ 96、369+ 72、其余 56）
+ */
+export function planTiers(sponsors: readonly WallSponsor[]): WallTier[] {
+  const coins = sponsors.map((sponsor) => sponsor.coins).filter((value) => Number.isFinite(value) && value > 0)
+  const max = coins.length > 0 ? Math.max(...coins) : MIN_TIER_COINS
+  const span = Math.max(1, max / MIN_TIER_COINS)
+
+  // 候选地板，升序：100 → 100·span^(1/3) → 100·span^(2/3)
+  const floors: number[] = []
+  for (let step = 0; step < MAX_TIERS; step += 1) {
+    if (step === 0) {
+      floors.push(MIN_TIER_COINS)
+      continue
+    }
+    const raw = Math.ceil(MIN_TIER_COINS * span ** (step / MAX_TIERS))
+    const previous = floors[floors.length - 1]
+    if (raw < previous * TIER_MIN_RATIO) continue
+    floors.push(raw)
+  }
+
+  // 只留 [floor, 上一档地板) 里真的有人的档；不够最低档的也算在最低档里（见 groupByTier）
+  const occupied = floors.filter((floor, index) => {
+    const next = floors[index + 1]
+    return coins.some((value) => value >= floor && (next === undefined || value < next))
+  })
+
+  if (occupied.length === 0) {
+    return [{ id: tierId(MIN_TIER_COINS), minCoins: MIN_TIER_COINS, avatar: TIER_AVATARS[0] }]
+  }
+
+  return occupied
+    .map((floor, index) => ({
+      id: tierId(floor),
+      minCoins: floor,
+      avatar: TIER_AVATARS[Math.min(index, TIER_AVATARS.length - 1)],
+    }))
+    .reverse()
+}
 
 function escapeXml(value: string): string {
   return value
@@ -178,9 +237,7 @@ function colorRules(palette: Palette): string {
   .name { fill: ${palette.name}; }
   .footer { fill: ${palette.muted}; }
   .empty { fill: ${palette.muted}; }
-  .ring { stroke: ${palette.ring}; }
-  .ph { fill: ${palette.ph}; }
-  .ph-t { fill: ${palette.phText}; }`
+  .ring { stroke: ${palette.ring}; }`
 }
 
 function buildCss(): string {
@@ -188,7 +245,6 @@ function buildCss(): string {
   .name { font-weight: 500; }
   .footer { font-weight: 400; font-size: 11px; }
   .empty { font-weight: 400; font-size: 13px; }
-  .ph-t { font-weight: 600; }
   .card { stroke-width: 1; }
   .ring { fill: none; stroke-width: 1; }`
   return `${base}${colorRules(PALETTE.light)}
@@ -196,7 +252,7 @@ function buildCss(): string {
   }`
 }
 
-/** 左下链接、右下更新时间，各自贴角。 */
+/** 左下线上路径、右下更新时间，各自贴角。 */
 function renderFooter({
   width,
   height,
@@ -210,11 +266,11 @@ function renderFooter({
 }): string {
   const y = height - FOOTER_PAD
   const parts: string[] = []
-  const github = config.github.trim()
-  if (github !== '') {
+  const footerUrl = config.footerUrl.trim()
+  if (footerUrl !== '') {
     parts.push(
-      `<a href="${escapeXml(github)}" target="_blank" rel="noopener"><text x="${PAD}" y="${y}" class="footer">${escapeXml(
-        github,
+      `<a href="${escapeXml(footerUrl)}" target="_blank" rel="noopener"><text x="${PAD}" y="${y}" class="footer">${escapeXml(
+        footerUrl,
       )}</text></a>`,
     )
   }
@@ -253,16 +309,17 @@ function renderCard({
   const label = truncate(name, nameSize, avatar + gapX - 4)
   const href = profileUrl(sponsor.username)
   const clipId = `clip-${index}`
-  const initialSize = Math.round(avatar * 0.36)
 
-  const body =
+  // 有真实头像时不垫 identicon：头像可能是带 alpha 的 png/webp（透明底 logo、抠图头像），
+  // 图案会从透明像素里透出来，看起来就像「明明有头像却还画了个默认图案」。
+  // identicon 只在真的没有头像时画，有头像的槽位留空由卡片底色兜底。
+  const face =
     avatarHref === null
-      ? `<circle cx="${cx}" cy="${cy}" r="${r}" class="ph"/>
-    <text x="${cx}" y="${cy + initialSize * 0.36}" class="ph-t" font-size="${initialSize}" text-anchor="middle">${escapeXml(
-      [...name][0]?.toUpperCase() ?? '?',
-    )}</text>`
-      : `<clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>
-    <image x="${x}" y="${y}" width="${avatar}" height="${avatar}" href="${avatarHref}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice"/>`
+      ? identiconCircle({ seed: sponsor.username ?? sponsor.id, x, y, size: avatar, clipId })
+      : `<image x="${x}" y="${y}" width="${avatar}" height="${avatar}" href="${avatarHref}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice"/>`
+
+  const body = `<clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>
+    ${face}`
 
   return `<a href="${escapeXml(href)}" target="_blank" rel="noopener">
     <title>${escapeXml(name)}</title>
@@ -287,7 +344,7 @@ export interface RenderWallOptions {
   sponsors: WallSponsor[]
   config: WallRenderConfig
   updatedAt: string
-  /** 返回 data: URI；null 时画首字母占位图。 */
+  /** 返回 data: URI；null 时画 jdenticon 默认头像。 */
   avatarHref: (sponsor: WallSponsor, size: number) => string | null
 }
 

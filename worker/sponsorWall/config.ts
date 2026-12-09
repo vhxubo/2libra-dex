@@ -1,82 +1,48 @@
 /**
- * 赞助墙功能的环境配置。
+ * 赞助墙的固定配置与图床密钥。
  *
- * 生成与上传全部在 Worker 内完成：浏览器只提交配置（域名、标题等），
- * 不提交任何图片，因此不存在「谁都能往仓库里塞图」的入口。
+ * 页面只留一个「生成」按钮：画布宽度、展示人数、图片尺寸全部写死在这里，
+ * 前端不提交任何配置项，因此没有可填错、可被放大的入参。
  */
 
-/** 目标仓库缺省值：只放生成物的独立仓库，避免和站点代码仓库混在一起。 */
-export const DEFAULT_REPO = 'vhxubo/2libra-assets'
-export const DEFAULT_BRANCH = 'main'
-/** 单次生成最多扫描的流水页数（50 笔/页），用于兜住 Worker 子请求预算。 */
-export const DEFAULT_MAX_PAGES = 40
-/** 单次生成最多展示的赞助者数量。 */
-export const DEFAULT_MAX_SPONSORS = 60
-export const MAX_SPONSORS_LIMIT = 100
-export const MAX_PAGES_LIMIT = 60
+/** 画布宽度固定 800，够 README 正文宽度，也不至于让头像过小。 */
+export const WALL_WIDTH = 800
+/** 展示人数固定：按打赏金额取前 N 位。 */
+export const WALL_MAX_SPONSORS = 60
+/** 单次生成最多扫描的通知页数（上游 50 条/页）。 */
+export const WALL_MAX_PAGES = 40
 
-const REPO_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
-const BRANCH_PATTERN = /^[A-Za-z0-9._/-]{1,120}$/
+/** 站点线上地址：生成图左下角展示的完整路径由它拼出。 */
+export const SITE_URL = 'https://2libra-dex.vhxubo.com'
+export const WALL_PAGE_PATH = '/sponsor-wall'
+/** 左下角那行小字：赞助墙页面的线上完整路径。 */
+export const WALL_PAGE_URL = `${SITE_URL}${WALL_PAGE_PATH}`
+/** 按用户名取最新图的稳定路径前缀。 */
+export const WALL_IMAGE_PATH = `${WALL_PAGE_PATH}/image`
 
-/** KV 只需这两个方法，避免为一个可选绑定引入 workers-types。 */
+/** EasyImages 2.0 图床接口。密钥不进仓库，走 SPONSOR_WALL_IMAGE_TOKEN。 */
+export const IMAGE_API = 'https://pic.mxpy.cn/api/index.php'
+
+/** KV 只需这三个方法，避免为一个可选绑定引入 workers-types。 */
 export interface SponsorWallKV {
   get(key: string): Promise<string | null>
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
 }
 
 export interface SponsorWallEnv {
-  GITHUB_TOKEN?: string
-  SPONSOR_WALL_REPO?: string
-  SPONSOR_WALL_BRANCH?: string
-  SPONSOR_WALL_CDN_BASE?: string
-  SPONSOR_WALL_MAX_PAGES?: string
-  SPONSOR_WALL_MAX_SPONSORS?: string
+  /** 图床 API 密钥；配置后才有「上传」入口。 */
+  SPONSOR_WALL_IMAGE_TOKEN?: string
+  /** 可选：存「用户名 → 最新图」映射，并缓存内联头像。 */
   SPONSOR_WALL_KV?: SponsorWallKV
 }
 
 export interface SponsorWallConfig {
-  /** `owner/repo`。 */
-  repo: string
-  branch: string
   token: string
-  /** 图片 CDN 前缀，默认 jsDelivr。 */
-  cdnBase: string
-  maxPages: number
-  maxSponsors: number
 }
 
-function clampNumber(raw: string | undefined, fallback: number, min: number, max: number): number {
-  if (raw === undefined || raw.trim() === '') return fallback
-  const parsed = Number(raw.trim())
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.min(max, Math.max(min, Math.trunc(parsed)))
-}
-
-/**
- * 解析配置；缺 GITHUB_TOKEN 或仓库名非法时返回 null，接口据此回 503，
- * 与登录未配置时的降级方式保持一致。
- */
+/** 缺密钥返回 null，接口据此回 503（生成与下载不受影响）。 */
 export function parseSponsorWallConfig(env: SponsorWallEnv): SponsorWallConfig | null {
-  const token = env.GITHUB_TOKEN?.trim()
+  const token = env.SPONSOR_WALL_IMAGE_TOKEN?.trim()
   if (token === undefined || token === '') return null
-  const repo = (env.SPONSOR_WALL_REPO ?? DEFAULT_REPO).trim()
-  if (!REPO_PATTERN.test(repo)) return null
-  const branch = (env.SPONSOR_WALL_BRANCH ?? DEFAULT_BRANCH).trim()
-  if (!BRANCH_PATTERN.test(branch)) return null
-  const cdnBase = (
-    env.SPONSOR_WALL_CDN_BASE?.trim() || `https://cdn.jsdelivr.net/gh/${repo}@${branch}`
-  ).replace(/\/+$/, '')
-  return {
-    repo,
-    branch,
-    token,
-    cdnBase,
-    maxPages: clampNumber(env.SPONSOR_WALL_MAX_PAGES, DEFAULT_MAX_PAGES, 1, MAX_PAGES_LIMIT),
-    maxSponsors: clampNumber(
-      env.SPONSOR_WALL_MAX_SPONSORS,
-      DEFAULT_MAX_SPONSORS,
-      1,
-      MAX_SPONSORS_LIMIT,
-    ),
-  }
+  return { token }
 }

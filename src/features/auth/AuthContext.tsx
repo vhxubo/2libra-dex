@@ -19,9 +19,10 @@ interface AuthContextValue {
   loginAvailable: boolean
   /**
    * 跳转到 2libra 授权页；配置不可用时抛错。
-   * `economy` 为 true 时额外申请 `read:economy`（读取金币流水），用于展示打赏去向。
+   * `economy` 为 true 时额外申请 `read:economy`（读取金币流水），用于展示打赏去向；
+   * `notifications` 为 true 时额外申请 `read:me`（读取通知），赞助墙用。
    */
-  login: (options?: { economy?: boolean }) => Promise<void>
+  login: (options?: { economy?: boolean; notifications?: boolean }) => Promise<void>
   /** 退出登录并清除服务端会话。 */
   logout: () => Promise<void>
   /** 重新拉取会话，授权回调页用它同步登录态。 */
@@ -58,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => setLoginAvailable(false))
   }, [refresh])
 
-  const login = useCallback(async (options?: { economy?: boolean }) => {
+  const login = useCallback(async (options?: { economy?: boolean; notifications?: boolean }) => {
     const response = await fetch('/api/auth/config')
     if (!response.ok) {
       throw new Error('登录暂未开放，请稍后再试')

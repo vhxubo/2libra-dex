@@ -311,7 +311,7 @@ describe('InteractionsPage', () => {
     expect(activityRequests()).toHaveLength(0)
   })
 
-  it('缺少 read:economy 时引导授权，并说明只读流水', async () => {
+  it('缺少读取权限时引导授权，并说明只读数据', async () => {
     const denied = () =>
       Response.json(
         {
@@ -326,7 +326,7 @@ describe('InteractionsPage', () => {
     expect(
       await screen.findByText('2libra 授权缺少读取金币流水的权限，请重新授权'),
     ).toBeInTheDocument()
-    expect(screen.getByText(/只读流水，不会发起任何支付或表态/)).toBeInTheDocument()
+    expect(screen.getByText(/只读数据，不会发起任何支付或表态/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '授权查看' })).toBeInTheDocument()
   })
 

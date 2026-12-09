@@ -38,7 +38,8 @@ export function BreakdownSection({
   const { data, loading, error, progress, refresh } = stats
 
   const startLogin = () => {
-    void login({ economy: true }).catch(() => {})
+    // 收到的打赏读通知（read:me），打赏支出与表情读流水（read:economy），一次授权两个一起要
+    void login({ economy: true, notifications: true }).catch(() => {})
   }
 
   const needsEconomy = error?.status === 403 && error.code === 'insufficient_scope'

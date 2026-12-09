@@ -13,23 +13,30 @@ const RETURN_TO_STORAGE_KEY = 'oauth_return_to'
  */
 const BASE_SCOPE = 'read profile'
 /**
- * 金币流水（`/v1/me/coins/transactions`）额外需要 `read:economy`。
- * 这属于「能看我的每一笔金币收支」，只在用户主动查看打赏去向时单独申请，不混进普通登录。
+ * 按需拼 scope：基础两个常驻，`economy` / `notifications` 可同时申请。
+ * - `read:economy`：金币流水（`/v1/me/coins/transactions`），看打赏支出与表情花费；
+ * - `read:me`：通知列表（`/v1/me/notifications`），「收到的打赏」与赞助墙头像走这里。
+ * 互动统计同时读流水与打赏通知，一次授权就能覆盖两个来源。
  */
-const ECONOMY_SCOPE = 'read profile read:economy'
+export function buildScope(options?: { economy?: boolean; notifications?: boolean }): string {
+  const scopes = [BASE_SCOPE]
+  if (options?.economy === true) scopes.push('read:economy')
+  if (options?.notifications === true) scopes.push('read:me')
+  return scopes.join(' ')
+}
 
 /** 构造 2libra 授权页跳转地址；v1 强制 PKCE S256。 */
 export function buildAuthorizeUrl(
   config: AuthConfig,
   state: string,
   codeChallenge: string,
-  options?: { economy?: boolean },
+  options?: { economy?: boolean; notifications?: boolean },
 ): string {
   const params = new URLSearchParams({
     client_id: config.client_id,
     redirect_uri: config.redirect_uri,
     response_type: 'code',
-    scope: options?.economy === true ? ECONOMY_SCOPE : BASE_SCOPE,
+    scope: buildScope(options),
     state,
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',

@@ -1,23 +1,23 @@
 /** 赞助墙接口的数据形状，与 worker/sponsorWall 的响应保持一致。 */
 
 export interface SponsorWallFeatureConfig {
-  /** 功能是否可用（登录已配置）。预览与下载不依赖 GitHub。 */
+  /** 功能是否可用（登录已配置）。生成与下载不依赖图床。 */
   enabled: boolean
-  /** 是否支持上传到 GitHub（仓库与令牌已配置）。 */
+  /** 是否配置了图床密钥（决定有没有「上传」入口）。 */
   uploadEnabled: boolean
-  repo: string | null
-  branch: string | null
+  /** 固定画布宽度，只用于展示。 */
+  width: number
+  /** 固定展示人数，只用于展示。 */
   maxSponsors: number
-  maxPages: number
+  /** 生成图左下角的线上完整路径。 */
+  pageUrl: string
 }
 
-export interface WallUrls {
-  /** jsDelivr CDN 地址（README / 博客里用这个）。 */
-  svg: string
-  /** GitHub raw 地址（缓存短，生成后立刻预览用）。 */
-  raw: string
-  /** GitHub 网页地址。 */
-  page: string
+export interface WallAvatarStats {
+  total: number
+  loaded: number
+  placeholder: number
+  reasons: Record<string, number>
 }
 
 export interface WallStats {
@@ -29,37 +29,32 @@ export interface WallStats {
   skippedSelf: number
 }
 
-export interface WallResult {
-  /** 是否已提交到 GitHub；false 时只有 svg，用于预览与下载。 */
-  uploaded: boolean
-  domain: string
-  folder: string
-  svgPath: string
-  /** 服务端渲染的 SVG（头像已内联）。 */
+/** 生成结果：SVG 已内联头像，可直接预览与导出。 */
+export interface WallPreview {
+  username: string
   svg: string
   sponsors: number
   stats: WallStats
+  avatars: WallAvatarStats
   updatedAt: string
-  /** 上传后的三种地址；未上传时为 null。 */
-  urls: WallUrls | null
-  commit: string | null
+  footerUrl: string
+  /** 上传凭据：服务端签名，上传时必须带上。 */
+  ticket: string
 }
 
-export interface WallSummary {
-  domain: string
-  folder: string
-  svgPath: string
-  urls: WallUrls
-  sponsors: number | null
-  updatedAt: string | null
+/** 上传结果：直连地址 + 按用户名固定下来的稳定地址。 */
+export interface WallPublish {
+  url: string
+  thumb: string | null
+  updatedAt: string
+  /** KV 未绑定映射时为 null。 */
+  stableUrl: string | null
+  stablePath: string | null
 }
 
-export interface GenerateWallPayload {
-  domain: string
-  title: string
-  github: string
-  width: number
-  maxSponsors: number
-  /** true 才提交到 GitHub；默认 false，只渲染。 */
-  upload?: boolean
+export interface PublishPayload {
+  /** PNG 的 base64（不带 data URL 前缀）。 */
+  image: string
+  /** 生成时拿到的上传凭据。 */
+  ticket: string
 }

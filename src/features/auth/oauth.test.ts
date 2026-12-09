@@ -30,10 +30,20 @@ describe('buildAuthorizeUrl', () => {
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
   })
 
-  it('economy 模式额外申请 read:economy，普通登录只申请 read profile', () => {
+  it('按需申请 read:economy / read:me，普通登录只申请 read profile', () => {
     const config = { client_id: 'cid', redirect_uri: 'https://app/cb' }
     const economy = new URL(buildAuthorizeUrl(config, 'st-1', 'chal-1', { economy: true }))
     expect(economy.searchParams.get('scope')).toBe('read profile read:economy')
+
+    const notifications = new URL(
+      buildAuthorizeUrl(config, 'st-1', 'chal-1', { notifications: true }),
+    )
+    expect(notifications.searchParams.get('scope')).toBe('read profile read:me')
+
+    const both = new URL(
+      buildAuthorizeUrl(config, 'st-1', 'chal-1', { economy: true, notifications: true }),
+    )
+    expect(both.searchParams.get('scope')).toBe('read profile read:economy read:me')
 
     const plain = new URL(buildAuthorizeUrl(config, 'st-1', 'chal-1', { economy: false }))
     expect(plain.searchParams.get('scope')).toBe('read profile')

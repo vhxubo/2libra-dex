@@ -1,9 +1,9 @@
-/** 赞助墙接口调用：只提交配置，图片由服务端渲染并上传。 */
+/** 赞助墙接口调用：生成只读上游，图片由服务端渲染；上传由 Worker 转存图床。 */
 import type {
-  GenerateWallPayload,
+  PublishPayload,
   SponsorWallFeatureConfig,
-  WallResult,
-  WallSummary,
+  WallPreview,
+  WallPublish,
 } from './types'
 
 export class WallApiError extends Error {
@@ -11,6 +11,8 @@ export class WallApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** 服务端给的原始异常摘要（只在 500 时出现）。 */
+    readonly detail?: string,
   ) {
     super(message)
   }
@@ -19,37 +21,43 @@ export class WallApiError extends Error {
 interface ErrorBody {
   message?: unknown
   code?: unknown
+  detail?: unknown
 }
 
 async function readError(response: Response): Promise<WallApiError> {
   const body = (await response.json().catch(() => null)) as ErrorBody | null
-  const message = typeof body?.message === 'string' ? body.message : `请求失败（HTTP ${response.status}）`
+  const message =
+    typeof body?.message === 'string' ? body.message : `请求失败（HTTP ${response.status}）`
   const code = typeof body?.code === 'string' ? body.code : undefined
-  return new WallApiError(message, response.status, code)
+  const detail = typeof body?.detail === 'string' ? body.detail : undefined
+  return new WallApiError(message, response.status, code, detail)
 }
 
-/** 功能是否可用（仓库是否配置）；未配置时 enabled=false，页面给出提示。 */
+/** 功能是否可用（登录 / 图床是否配置），顺带拿到固定尺寸用于展示。 */
 export async function fetchFeatureConfig(): Promise<SponsorWallFeatureConfig> {
   const response = await fetch('/api/sponsor-wall/config')
   if (!response.ok) throw await readError(response)
   return (await response.json()) as SponsorWallFeatureConfig
 }
 
-/** 触发生成并上传，返回 CDN 地址。耗时较长（扫流水 + 内联头像 + 提交）。 */
-export async function generateWall(payload: GenerateWallPayload): Promise<WallResult> {
+/** 生成：扫流水 + 内联头像 + 渲染，人多时会慢几十秒。 */
+export async function generateWall(): Promise<WallPreview> {
   const response = await fetch('/api/sponsor-wall/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  if (!response.ok) throw await readError(response)
+  return (await response.json()) as WallPreview
+}
+
+/** 上传：把浏览器栅格化好的 PNG 交给 Worker，由它提交图床并记录映射。 */
+export async function publishWall(payload: PublishPayload): Promise<WallPublish> {
+  const response = await fetch('/api/sponsor-wall/publish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
   if (!response.ok) throw await readError(response)
-  return (await response.json()) as WallResult
-}
-
-/** 当前用户已经生成过的墙（按仓库目录列举）。 */
-export async function fetchWalls(): Promise<WallSummary[]> {
-  const response = await fetch('/api/sponsor-wall/walls')
-  if (!response.ok) throw await readError(response)
-  const body = (await response.json()) as { walls?: WallSummary[] }
-  return Array.isArray(body.walls) ? body.walls : []
+  return (await response.json()) as WallPublish
 }

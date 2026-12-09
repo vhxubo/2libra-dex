@@ -1,17 +1,18 @@
 /**
- * 赞助墙在仓库里的落点：sponsors/<用户名>/<域名>/wall.svg。
+ * 赞助墙的对外地址规则。
  *
- * 路径完全由「用户名 + 域名」决定，同样的组合重复生成只会覆盖同一个文件，
- * 因此嵌进 README / 博客的链接永远不变，更新图片不需要改引用。
+ * 一张墙只跟「2libra 用户名」绑定，不再有域名维度：同一个人重复生成永远落在
+ * 同一个稳定地址上，嵌进 README 的链接不需要改。真正的图片存在图床，
+ * 稳定地址按用户名查 KV 里的最新映射，因此拿到的总是最近一次上传的那张。
  */
-import type { SponsorWallConfig } from './config'
+import { SITE_URL, WALL_IMAGE_PATH } from './config'
 
-/** 路径段最大长度，避免超长域名把整条路径撑爆。 */
+/** 路径段最大长度，避免超长用户名把 URL 撑爆。 */
 const MAX_SLUG_LENGTH = 64
 /** 允许保留的字符：字母（含中文）、数字、点、下划线、连字符。 */
 const UNSAFE_CHARS = /[^\p{L}\p{N}._-]+/gu
 
-/** 归一化成可安全放进仓库路径与 URL 的片段；空结果用 fallback 兜底。 */
+/** 归一化成可安全放进 URL 路径的片段；空结果用 fallback 兜底。 */
 export function slugify(value: string, fallback: string): string {
   const slug = value
     .normalize('NFKC')
@@ -23,50 +24,41 @@ export function slugify(value: string, fallback: string): string {
   return trimmed === '' ? fallback : trimmed
 }
 
+/** 用户名 → URL 片段；大小写不同也落到同一个地址。 */
+export function userSlug(username: string): string {
+  return slugify(username, 'anonymous')
+}
+
+/** KV 里「该用户名最新一张图」的键。 */
+export function latestKey(username: string): string {
+  return `wall:latest:v1:${userSlug(username)}`
+}
+
+/** 稳定地址的路径部分：/sponsor-wall/image/<username>.svg。 */
+export function stableImagePath(username: string): string {
+  return `${WALL_IMAGE_PATH}/${encodeURIComponent(userSlug(username))}.svg`
+}
+
+/** 稳定地址（自己的域名）：README / 博客里贴这个。 */
+export function stableImageUrl(username: string): string {
+  return `${SITE_URL}${stableImagePath(username)}`
+}
+
 /**
- * 域名归一化：接受 `blog.example.com`、`https://blog.example.com/path` 等写法，
- * 去掉协议、路径、端口与 `www.` 前缀，保证同一站点永远落到同一个目录。
+ * 从 `/sponsor-wall/image/<name>.svg` 里取出用户名片段。
+ * 只接受 `.svg` 后缀与单段路径，非法输入返回 null。
  */
-export function normalizeDomain(raw: string): string | null {
-  let value = raw.trim().toLowerCase()
-  if (value === '') return null
-  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
-  value = value.split(/[/?#]/)[0] ?? ''
-  value = value.replace(/:\d+$/, '')
-  value = value.replace(/^www\./, '')
-  const slug = slugify(value, '')
-  return slug === '' ? null : slug
-}
-
-/** 站点归属目录：sponsors/<username>/<domain>。 */
-export function wallFolder(username: string, domain: string): string {
-  return `sponsors/${slugify(username, 'anonymous')}/${slugify(domain, 'default')}`
-}
-
-export interface WallPaths {
-  folder: string
-  svg: string
-  meta: string
-}
-
-export function wallPaths(username: string, domain: string): WallPaths {
-  const folder = wallFolder(username, domain)
-  return { folder, svg: `${folder}/wall.svg`, meta: `${folder}/meta.json` }
-}
-
-export interface WallUrls {
-  /** jsDelivr CDN 地址（README 里用这个）。 */
-  svg: string
-  /** GitHub raw 地址（缓存短，适合生成后立刻预览）。 */
-  raw: string
-  /** GitHub 网页地址。 */
-  page: string
-}
-
-export function wallUrls(config: SponsorWallConfig, svgPath: string): WallUrls {
-  return {
-    svg: `${config.cdnBase}/${svgPath}`,
-    raw: `https://raw.githubusercontent.com/${config.repo}/${config.branch}/${svgPath}`,
-    page: `https://github.com/${config.repo}/blob/${config.branch}/${svgPath}`,
+export function parseStableImagePath(pathname: string): string | null {
+  if (!pathname.startsWith(`${WALL_IMAGE_PATH}/`)) return null
+  const rest = pathname.slice(WALL_IMAGE_PATH.length + 1)
+  if (rest === '' || rest.includes('/')) return null
+  if (!rest.endsWith('.svg')) return null
+  const raw = rest.slice(0, -4)
+  if (raw === '') return null
+  try {
+    const decoded = decodeURIComponent(raw)
+    return decoded === '' ? null : decoded
+  } catch {
+    return null
   }
 }
