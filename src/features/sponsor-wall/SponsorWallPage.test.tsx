@@ -223,7 +223,7 @@ describe('SponsorWallPage', () => {
 
     expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: '上传成固定链接' })).toBeDisabled()
-    expect(screen.getByText('图片加载完成后才可以下载或上传。')).toBeInTheDocument()
+    expect(screen.getByText('正在加载图片…')).toBeInTheDocument()
 
     fireEvent.load(screen.getByAltText('赞助墙预览'))
     expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeEnabled()

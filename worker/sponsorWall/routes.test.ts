@@ -446,7 +446,7 @@ describe('GET /sponsor-wall/image/<username>.svg', () => {
     let unblock = () => {}
     const gate = new Promise<void>((resolve) => { unblock = resolve })
     const bytes = Uint8Array.from(atob(PNG_BASE64_SIZED), (char) => char.charCodeAt(0))
-    const fetchImage = vi.fn(async (_url: string, _init: RequestInit) => {
+    const fetchImage = vi.fn<typeof fetch>(async () => {
       await gate
       return new Response(bytes)
     })

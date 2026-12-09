@@ -24,8 +24,6 @@ import type { SponsorWallFeatureConfig, WallPreview, WallPublish } from './types
 
 /** PNG 导出倍率：800 → 1600px 宽，贴公众号 / 知乎也够清楚。 */
 const PNG_SCALE = 2
-/** 生成至少要十几秒，把「已经等了多久」直接写在进度里，避免用户以为卡住。 */
-const SLOW_HINT_SECONDS = 8
 
 type Phase = 'idle' | 'generating' | 'uploading'
 
@@ -88,7 +86,6 @@ export default function SponsorWallPage() {
   const { status, user, loginAvailable, login } = useAuth()
   const [feature, setFeature] = useState<SponsorWallFeatureConfig | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
-  const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [needsAuthorization, setNeedsAuthorization] = useState(false)
@@ -120,13 +117,6 @@ export default function SponsorWallPage() {
     }
   }, [])
 
-  // 生成期间每秒钟走一格，配合「已等待 N 秒」提示（elapsed 在点生成时归零）
-  useEffect(() => {
-    if (phase !== 'generating') return
-    const timer = window.setInterval(() => setElapsed((value) => value + 1), 1000)
-    return () => window.clearInterval(timer)
-  }, [phase])
-
   // 手机上新结果在按钮下方，生成完直接带过去
   useEffect(() => {
     if (wall === null || window.innerWidth >= 1024) return
@@ -148,7 +138,6 @@ export default function SponsorWallPage() {
 
   const generate = useCallback(async () => {
     setPhase('generating')
-    setElapsed(0)
     setError(null)
     setErrorDetail(null)
     setNeedsAuthorization(false)
@@ -238,9 +227,6 @@ export default function SponsorWallPage() {
               服务端生成
             </span>
           </div>
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-            把「谁打赏过我」渲染成一张图：点一次生成，然后下载或上传成固定链接。
-          </p>
         </div>
       </div>
     </header>
@@ -280,7 +266,7 @@ export default function SponsorWallPage() {
           <Frame className="mx-auto size-6 text-muted-foreground" aria-hidden />
           <p className="mt-3 text-sm font-medium">登录后生成你的赞助墙</p>
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
-            生成需要读取你的打赏通知（read:me）。图片由服务端渲染，浏览器不提交任何素材。
+            生成需要读取你的打赏通知（read:me）。
           </p>
           <Button
             className="mt-5 gap-2"
@@ -369,19 +355,11 @@ export default function SponsorWallPage() {
                   <p role="status" className="mt-3 text-sm font-medium">
                     正在读取打赏记录并加载头像…
                   </p>
-                  <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    人多时头像要逐个加载，通常十几秒
-                    {elapsed >= SLOW_HINT_SECONDS ? `，已等待 ${elapsed} 秒` : '，请稍等'}。
-                    图片没加载完不会出结果，避免拿到缺头像的图。
-                  </p>
                 </>
               ) : (
                 <>
                   <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
                   <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
-                  <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    尺寸与人数都是固定的，不需要填任何配置。生成后可以下载高清图，也可以上传成固定链接。
-                  </p>
                 </>
               )}
             </div>
@@ -413,11 +391,11 @@ export default function SponsorWallPage() {
               </div>
 
               {link === null ? (
-                <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                  {feature.uploadEnabled
-                    ? '上传后会得到一个按用户名固定的地址：自动适配浅色/深色主题，重新生成后旧链接也指向最新一张。'
-                    : '服务端还没有配置图床密钥，可先下载图片自行托管。'}
-                </p>
+                !feature.uploadEnabled && (
+                  <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                    服务端还没有配置图床密钥，可先下载图片自行托管。
+                  </p>
+                )
               ) : (
                 <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
                   <div className="space-y-1.5">
@@ -475,12 +453,6 @@ export default function SponsorWallPage() {
                         </Button>
                       )}
                     </div>
-                  )}
-                  {hasStableLink && (
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      在 GitHub README 中请使用上方的嵌入代码，以便按页面主题选图。重新发布后地址保持固定，
-                      GitHub 的图片缓存可能需要几小时才更新。
-                    </p>
                   )}
                 </div>
               )}
@@ -546,12 +518,6 @@ export default function SponsorWallPage() {
 
               {downloadError !== null && (
                 <p className="text-[11px] text-destructive">{downloadError}</p>
-              )}
-
-              {!previewReady && (
-                <p className="text-[11px] text-muted-foreground">
-                  图片加载完成后才可以下载或上传。
-                </p>
               )}
 
               {wall.stats.truncated && (
