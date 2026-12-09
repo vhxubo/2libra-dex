@@ -324,6 +324,8 @@ export default function SponsorWallPage() {
   const linkIsStale = wall !== null && activePublish !== null && !uploadedCurrent
   const embed = link === null ? '' : imageMarkup(link, feature.width, hasStableLink)
   const markdown = link !== null && !hasStableLink ? markdownImage(link) : embed
+  /** 最简单的一行式图片链接：稳定地址自带深浅色适配，贴到 README / 博客即可。 */
+  const simpleMarkdown = link === null ? '' : markdownImage(link)
   const html = `<p align="center">\n  ${embed.replaceAll('\n', '\n  ')}\n</p>`
 
   const linkSection =
@@ -347,13 +349,30 @@ export default function SponsorWallPage() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-medium text-muted-foreground">Markdown</h3>
-            <CopyButton value={markdown} label="复制 Markdown" />
+            <h3 className="text-xs font-medium text-muted-foreground">最简单图片链接</h3>
+            <CopyButton value={simpleMarkdown} label="复制图片链接" />
           </div>
           <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
-            {markdown}
+            {simpleMarkdown}
           </pre>
+          {hasStableLink && (
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              稳定地址自带深浅色适配，这条就能直接贴到 README / 博客。
+            </p>
+          )}
         </div>
+
+        {hasStableLink && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-medium text-muted-foreground">Markdown（主题自适应）</h3>
+              <CopyButton value={markdown} label="复制 Markdown" />
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
+              {markdown}
+            </pre>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">

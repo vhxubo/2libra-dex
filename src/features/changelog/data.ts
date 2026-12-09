@@ -26,6 +26,16 @@ export interface ChangelogDay {
  */
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    date: '2026-12-10',
+    kind: 'feature',
+    title: '赞助墙：新增最简单的一行图片链接',
+    changes: [
+      '图片下方新增「最简单图片链接」区块，直接给出 ![2libra 赞助者墙](地址)，旁边一键复制，贴 README / 博客不用再改格式。',
+      '稳定地址本身自带深浅色适配，这条最简单写法就能自动跟随阅读器主题；原有主题自适应 Markdown 与居中 HTML 保留。',
+      '只有图床直链的旧记录不再显示重复的主题自适应区块，只留最简单图片链接。',
+    ],
+  },
+  {
     date: '2026-12-09',
     kind: 'feature',
     title: '赞助墙：新增「大家的墙」使用人数展示',

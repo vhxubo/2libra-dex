@@ -226,13 +226,18 @@ describe('SponsorWallPage', () => {
     expect(screen.getByText(/https:\/\/2libra-dex\.vhxubo\.com\/sponsor-wall/)).toBeInTheDocument()
   })
 
-  it('上传后在图片下方展示真实图片地址与可复制的 Markdown 路径', async () => {
+  it('上传后在图片下方展示真实图片地址与可复制的最简单图片链接', async () => {
     const user = await generate()
     await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
 
     expect(await screen.findByText(published.stableUrl)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '图片地址' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
+    expect(
+      screen.getByText(`![2libra 赞助者墙](${published.stableUrl})`),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制图片链接' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Markdown（主题自适应）' })).toBeInTheDocument()
     const snippets = screen.getAllByText(/<picture>/)
     expect(snippets).toHaveLength(2)
     for (const snippet of snippets) {
@@ -270,6 +275,17 @@ describe('SponsorWallPage', () => {
 
     fireEvent.load(screen.getByAltText('赞助墙预览'))
     expect(screen.getByRole('button', { name: /下载 PNG/ })).toBeEnabled()
+  })
+
+  it('旧记录只有图床直链时给出最简单图片链接，不显示主题自适应区块', async () => {
+    savedWall = { ...published, sponsors: 12, stableUrl: null }
+    renderPage()
+
+    expect(await screen.findByAltText('已发布的赞助墙')).toHaveAttribute('src', published.url)
+    expect(screen.getByText(`![2libra 赞助者墙](${published.url})`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制图片链接' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Markdown（主题自适应）' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/自带深浅色适配/)).not.toBeInTheDocument()
   })
 
   it('图床未配置时只留下载', async () => {
