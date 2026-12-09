@@ -26,6 +26,15 @@ export interface ChangelogDay {
  */
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    date: '2026-12-09',
+    kind: 'data',
+    title: '潘多拉事件数据扩充',
+    changes: [
+      '潘多拉事件扩充至 268 条，新增 66 条采集记录（金币雨、金币回收计划 X、关键输出等），仍为 29 个事件组。',
+      '徽章数据保持 34 条，meta.updatedAt 刷新为 2026-12-09；更新记录日期同步，页脚与离线缓存随之更新。',
+    ],
+  },
+  {
     date: '2026-12-07',
     kind: 'feature',
     title: '互动统计页视觉重排',
