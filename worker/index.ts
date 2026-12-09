@@ -22,6 +22,7 @@ import {
   verifySessionToken,
 } from './session'
 import { refreshSessionTokens } from './sessionRefresh'
+import { handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
 import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
 import { fetchUserBadges, UserBadgesUnavailableError } from './userBadges'
 import {
@@ -31,7 +32,7 @@ import {
   UserProgressUnavailableError,
 } from './userProgress'
 
-interface Env {
+interface Env extends SponsorWallRouteEnv {
   /** Cloudflare 静态资产绑定。 */
   ASSETS: { fetch(input: Request | URL, init?: RequestInit): Promise<Response> }
   OAUTH_CLIENT_ID?: string
@@ -41,6 +42,7 @@ interface Env {
 }
 
 const AUTH_PATH_PREFIX = '/api/auth/'
+const SPONSOR_WALL_PATH_PREFIX = '/api/sponsor-wall/'
 const BADGE_ICON_URL = 'https://r2.2libra.com/badge/'
 const BADGE_ICON_ID_PATTERN = /^[a-z0-9_-]{1,64}$/
 
@@ -60,6 +62,10 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith(AUTH_PATH_PREFIX)) {
       return handleAuthRequest(request, env)
+    }
+    // 赞助墙：生成与上传全在 Worker 内，前端只提交配置
+    if (url.pathname.startsWith(SPONSOR_WALL_PATH_PREFIX)) {
+      return handleSponsorWallRequest(request, env)
     }
     if (url.pathname === '/api/badge-icon') {
       return handleBadgeIconRequest(url)

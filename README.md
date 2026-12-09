@@ -1,6 +1,6 @@
 # 2Libra 图鉴
 
-2Libra 徽章图鉴:浏览徽章数据,支持搜索、筛选、排序、分页与详情分享;「潘多拉事件」页以纯表格展示事件记录,支持按稀有度与 tier_code 排序;「互动统计」页汇总登录用户打赏与表情互动的四个方向(打赏给他人、收到的打赏、送出的表情、收到的表情)的金额、次数与去向排名;内置浅色/深色主题切换;支持使用 2libra 账号 OAuth 登录(Cloudflare Worker 代理授权码交换并签发会话),登录后自动标记已获得的徽章并可按获得状态筛选。站点包含徽章图鉴、潘多拉事件、互动统计、GIF 工具与更新记录五个页面。
+2Libra 徽章图鉴:浏览徽章数据,支持搜索、筛选、排序、分页与详情分享;「潘多拉事件」页以纯表格展示事件记录,支持按稀有度与 tier_code 排序;「互动统计」页汇总登录用户打赏与表情互动的四个方向(打赏给他人、收到的打赏、送出的表情、收到的表情)的金额、次数与去向排名;内置浅色/深色主题切换;支持使用 2libra 账号 OAuth 登录(Cloudflare Worker 代理授权码交换并签发会话),登录后自动标记已获得的徽章并可按获得状态筛选。站点包含徽章图鉴、潘多拉事件、互动统计、赞助墙、GIF 工具与更新记录六个页面。
 
 > 数据说明:当前收录 34 条徽章记录、202 条潘多拉事件记录(按效果去重后,页面按事件名合并为 29 组)。本站不宣称是完整官方图鉴,也不推断稀有度名称、获取有效期或当前可获取状态。
 
@@ -40,9 +40,12 @@
   OAUTH_CLIENT_SECRET=<2libra 应用的 client_secret>
   OAUTH_REDIRECT_URI=<与 2libra 注册值完全一致的回调地址>
   AUTH_SESSION_KEY=<任意高强度随机串,用于会话签名>
+  # 赞助墙(可选):生成后提交到独立仓库,不配则 /api/sponsor-wall/config 返回 enabled=false
+  GITHUB_TOKEN=<fine-grained PAT,只需目标仓库的 Contents: Read and write>
+  SPONSOR_WALL_REPO=vhxubo/2libra-assets
   ```
 
-  未配置这些变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,其余功能不受影响。
+  未配置这些变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」;赞助墙同样降级为「暂未开放」,其余功能不受影响。
 
 ### 方式一:Vite 开发服务器(日常开发)
 
@@ -109,6 +112,75 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 更新 `pandora.json` 后重新构建部署即可,页面与测试均从该 JSON 读取。
 
+## 赞助墙(/sponsor-wall)
+
+把「谁打赏过我」渲染成一张可嵌进 README / 博客的 SVG。逻辑迁移自 [2libra-sponsor-wall](https://github.com/vhxubo/2libra-sponsor-wall),但生成与上传都在 Worker 内完成。
+
+### 为什么必须在服务端生成
+
+浏览器只提交配置(域名、标题、画布宽度、展示人数),不提交任何图片。Worker 自己扫流水、取头像、渲染 SVG 并提交到 GitHub,仓库里出现的每个字节都由服务端渲染,因此不存在「谁都能往仓库里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
+
+### 生成链路
+
+1. `GET /v1/me/coins/transactions?reason=receive_reward` 逐页翻完(50 笔/页,5 页一批并发),按 `from_user` 聚合金币与笔数,排除自己打赏自己,按 `id` 去重;
+2. 对要展示的人各查一次 `GET /v1/users/:name`,以主页当前头像为准(流水里的头像是打赏那一刻的快照);
+3. 头像走 2libra 头像域的 Cloudflare 图片缩放(`r2.2libra.com/cdn-cgi/image/width=<px>,format=webp/avatars/...`,单张约 5 KB),内联成 data URI —— SVG 用 `<img src>` 嵌进 README 后浏览器不再加载任何外部资源;
+4. 按档位(≥1000 金币 96px、≥500 72px、其余 56px)算版式,输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换;
+5. 用 GitHub contents API 提交 `wall.svg` 与 `meta.json`(已存在的文件先读 sha 再 PUT,即原地覆盖)。
+
+### 路径规则
+
+```
+sponsors/<用户名>/<域名>/wall.svg
+sponsors/<用户名>/<域名>/meta.json
+```
+
+路径只由「用户名 + 域名」决定,不含时间戳:同一域名重复生成会覆盖同一个文件,嵌进 README 的链接永远不变。域名会归一化(去协议、路径、端口与 `www.` 前缀,小写),`https://Blog.Example.com/x` 与 `blog.example.com` 落到同一目录。
+
+生成结果返回三种地址:jsDelivr CDN(README 用)、GitHub raw(缓存短,生成后立刻预览)、GitHub 网页。
+
+### 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/sponsor-wall/config` | 是否已配置仓库,以及展示人数 / 页数上限 |
+| `GET` | `/api/sponsor-wall/walls` | 当前用户已生成的墙(读仓库目录 + 各自的 `meta.json`) |
+| `POST` | `/api/sponsor-wall/generate` | 生成并上传;请求体 `{ domain, title, github, width, maxSponsors }` |
+
+三个接口都不接受图片。`generate` 需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:economy`。
+
+### 部署配置
+
+1. 建一个只放生成物的公开仓库(默认 `vhxubo/2libra-assets`),目录由服务端创建,不需要手工初始化。
+2. 建 fine-grained PAT,权限只需该仓库的 **Contents: Read and write**,写入 secret:
+
+   ```sh
+   npx wrangler secret put GITHUB_TOKEN
+   npx wrangler secret put SPONSOR_WALL_REPO   # 可选,默认 vhxubo/2libra-assets
+   npx wrangler secret put SPONSOR_WALL_BRANCH # 可选,默认 main
+   npx wrangler deploy
+   ```
+
+3. 可选变量:`SPONSOR_WALL_CDN_BASE`(换成自建 CDN 前缀)、`SPONSOR_WALL_MAX_PAGES`(默认 40)、`SPONSOR_WALL_MAX_SPONSORS`(默认 60,上限 100)。
+4. 可选 KV:`npx wrangler kv namespace create SPONSOR_WALL_KV`,在 `wrangler.jsonc` 加 `kv_namespaces` 绑定。绑定后头像按 URL 缓存 7 天(重复生成几乎不再拉头像),并给同一账号加 30 秒生成冷却。
+
+### 限制与已知取舍
+
+- **子请求预算**:单次生成约 `页数 + 2 × 人数 + 4` 次子请求。免费套餐 50 次只够小墙(约 4 页、10 人);默认 40 页 + 60 人约 164 次,需要 Workers Paid(1000 次)与更长的 CPU 时间。超出时页面会提示,也可调低 `SPONSOR_WALL_MAX_PAGES` / `SPONSOR_WALL_MAX_SPONSORS`。
+- **只出 SVG,不出 PNG**:原工具用 sharp 出 PNG 给公众号 / 知乎兜底,Worker 里没有 sharp;用 resvg-wasm 又要额外塞一份中文字体(数 MB),超出 Worker 体积预算,所以这里不生成 PNG。
+- **jsDelivr 缓存约 12 小时**:刚更新的图在 CDN 上可能还是旧的;页面预览走 GitHub raw,并带 `?v=<commit>` 绕过缓存。急用时可临时访问 `@<commit-sha>`。
+- **头像回查失败不影响出图**:查不到就退回流水快照,再失败画首字母占位图。
+
+### 故障排查
+
+| 现象 | 原因 |
+| --- | --- |
+| 页面显示「赞助墙暂未开放」 | 没配 `GITHUB_TOKEN`,`/api/sponsor-wall/config` 返回 `enabled: false` |
+| `GitHub 令牌没有写入该仓库的权限` | PAT 没勾 Contents: Read and write,或没授权到目标仓库 |
+| `GitHub 仓库或分支不存在` | `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` 写错,或仓库还没建 |
+| 图片里有人只有首字母 | 头像下载失败或超过 120 KB 体积上限,已降级为占位图 |
+| 生成很慢或 500 | 子请求 / CPU 超预算,见上方「限制与已知取舍」 |
+
 ## 目录结构
 
 ```
@@ -124,6 +196,16 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   userBadges.ts          # 通过开放 API /v1/users/:name/badges 取已获得徽章 code
   userProgress.ts        # 通过 /v1/users/:name/about 取全量个人常量并归一化为数值
   activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
+  sponsorWall/           # 赞助墙:服务端生成 SVG 并提交到 GitHub
+    routes.ts            # /api/sponsor-wall/* 路由、会话校验、冷却与错误映射
+    generate.ts          # 生成编排:扫流水 → 补头像 → 渲染 → 提交 → 返回 CDN 地址
+    sponsors.ts          # 收到的打赏流水翻页聚合 + 头像回查
+    avatars.ts           # 头像走 2libra 图片缩放后内联成 data URI(带可选 KV 缓存)
+    render.ts            # 版式计算与 SVG 渲染(迁移自 2libra-sponsor-wall)
+    github.ts            # contents API:读 sha、PUT 覆盖、列目录、读 meta
+    paths.ts             # 用户名 + 域名 → 固定仓库路径与三种地址
+    config.ts            # 环境变量解析(仓库、分支、上限)
+    types.ts             # 共享类型
   session.ts             # 会话令牌签发/校验(HMAC 签名 cookie)
   tokens.ts              # 2libra 令牌 AES-GCM 加解密与过期判断
   tsconfig.json          # worker 独立类型检查配置
@@ -163,6 +245,9 @@ src/
     components/KindPieChart.tsx # 去向构成环形饼图(Recharts)与图例
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
+  features/sponsor-wall/ # 赞助墙页(登录后填域名 → 生成 → 展示 CDN 链接与 Markdown 片段)
+    api.ts types.ts      # 接口调用与数据形状
+    SponsorWallPage.tsx  # 页面:表单、结果预览、已生成列表
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
   test/setup.ts          # Vitest 测试环境准备
 ```
@@ -174,6 +259,7 @@ src/
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
 | `/interactions` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情;旧路径 `/tips` 重定向至此) |
+| `/sponsor-wall` | 赞助墙(登录后填域名 → 服务端生成并上传 GitHub,返回 CDN 链接) |
 | `/gif-maker` | GIF 工具 |
 | `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
 | `/auth/callback` | OAuth 授权回跳处理(无界面内容,完成后跳回图鉴) |
@@ -324,6 +410,8 @@ npx wrangler deploy
 ```
 
 未配置 secret 时站点其余功能不受影响,仅登录入口显示「登录暂未开放」。
+
+赞助墙另需 `GITHUB_TOKEN`(以及可选的 `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` / `SPONSOR_WALL_CDN_BASE` / `SPONSOR_WALL_MAX_*`),配置方式见上方「赞助墙」小节;不配时该页显示「赞助墙暂未开放」。
 
 ## 部署(其他静态托管)
 

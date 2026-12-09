@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import type { BadgeRecord, CardIconMode } from '../types'
 import { useOverflowTitle } from '@/lib/useOverflowTitle'
+import { copyText } from '@/lib/clipboard'
 import { BadgeImage } from './BadgeImage'
 import { BadgeProgressView } from './BadgeProgressView'
 import { EarnedChip } from './EarnedChip'
@@ -32,30 +33,6 @@ interface BadgeDetailDialogProps {
   earned?: boolean
   /** 登录用户在该徽章上的逐条匹配结果；未拉取到常量时不传。 */
   progress?: BadgeProgress | null
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // 继续尝试降级方案
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.style.position = 'fixed'
-    textarea.style.opacity = '0'
-    document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand('copy')
-    textarea.remove()
-    return ok
-  } catch {
-    return false
-  }
 }
 
 export function BadgeDetailDialog({
