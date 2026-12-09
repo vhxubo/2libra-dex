@@ -118,6 +118,20 @@ function memoryKv(): SponsorWallKV & { store: Map<string, string> } {
     put: async (key, value) => {
       store.set(key, value)
     },
+    list: async ({ prefix = '', limit = 100, cursor } = {}) => {
+      const keys = [...store.keys()]
+        .filter((key) => key.startsWith(prefix))
+        .sort()
+        .slice(Number(cursor ?? 0), Number(cursor ?? 0) + limit)
+      const next = Number(cursor ?? 0) + keys.length
+      return {
+        keys: keys.map((name) => ({ name })),
+        list_complete: next >= [...store.keys()].filter((key) => key.startsWith(prefix)).length,
+        ...(next < [...store.keys()].filter((key) => key.startsWith(prefix)).length
+          ? { cursor: String(next) }
+          : {}),
+      }
+    },
   }
 }
 
@@ -147,6 +161,90 @@ describe('GET /api/sponsor-wall/config', () => {
       { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
     )
     expect(await res.json()).toMatchObject({ uploadEnabled: true })
+  })
+})
+
+describe('GET /api/sponsor-wall/gallery', () => {
+  const gallery = (): Request => new Request('https://example.com/api/sponsor-wall/gallery')
+
+  it('没绑 KV 时返回空列表（还没人上传）', async () => {
+    const res = await worker.fetch(gallery(), baseEnv)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ count: 0, walls: [] })
+    expect(res.headers.get('cache-control')).toContain('max-age=60')
+  })
+
+  it('列出所有已上传的墙，按更新时间倒序，只回公开字段', async () => {
+    const kv = memoryKv()
+    kv.store.set(
+      latestKey('alice'),
+      JSON.stringify({
+        url: IMAGE_URL,
+        thumb: 'https://pic.mxpy.cn/a-thumb.png',
+        deleteUrl: 'https://pic.mxpy.cn/a-del.php',
+        updatedAt: '2026-12-08 10:00',
+        sponsors: 12,
+      }),
+    )
+    kv.store.set(
+      latestKey('bob'),
+      JSON.stringify({
+        url: 'https://pic.mxpy.cn/bob.png',
+        updatedAt: '2026-12-09 12:00',
+        sponsors: 3,
+      }),
+    )
+    // 冷却键不能混进画廊
+    kv.store.set('wall:cooldown:publish:me', String(Date.now()))
+    // 坏数据不能让整页失败
+    kv.store.set(latestKey('broken'), '{not json')
+
+    const res = await worker.fetch(gallery(), { ...baseEnv, SPONSOR_WALL_KV: kv })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      count: 2,
+      walls: [
+        {
+          username: 'bob',
+          thumb: null,
+          stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/bob.svg',
+          sponsors: 3,
+          updatedAt: '2026-12-09 12:00',
+        },
+        {
+          username: 'alice',
+          thumb: 'https://pic.mxpy.cn/a-thumb.png',
+          stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/alice.svg',
+          sponsors: 12,
+          updatedAt: '2026-12-08 10:00',
+        },
+      ],
+    })
+  })
+
+  it('不需要登录，分页扫完所有页', async () => {
+    const kv = memoryKv()
+    for (let index = 0; index < 5; index += 1) {
+      kv.store.set(
+        latestKey(`user${index}`),
+        JSON.stringify({
+          url: `https://pic.mxpy.cn/u${index}.png`,
+          updatedAt: `2026-12-0${index + 1} 12:00`,
+          sponsors: index,
+        }),
+      )
+    }
+    // 把页大小压到 2，确保走多次 cursor
+    const smallPageKv = {
+      ...kv,
+      list: async (options: { prefix?: string; limit?: number; cursor?: string } = {}) =>
+        kv.list!({ ...options, limit: 2 }),
+    }
+    const res = await worker.fetch(gallery(), {
+      ...baseEnv,
+      SPONSOR_WALL_KV: smallPageKv,
+    })
+    expect((await res.json()) as { count: number }).toMatchObject({ count: 5 })
   })
 })
 

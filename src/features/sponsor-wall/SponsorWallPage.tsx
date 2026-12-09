@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
   Copy,
@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
 import { copyText } from '@/lib/clipboard'
+import GallerySection from './GallerySection'
 import { cn } from '@/lib/utils'
 import { fetchFeatureConfig, fetchMyWall, generateWall, publishWall, WallApiError } from './api'
 import { saveBlob, saveSvg, svgToPngBlob } from './download'
@@ -264,53 +265,53 @@ export default function SponsorWallPage() {
     </header>
   )
 
+  /** 各状态共用的页面骨架：顶部是自己那张，底部是大家的墙（公开可见）。 */
+  const layout = (children: ReactNode) => (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      {header}
+      {children}
+      <GallerySection />
+    </div>
+  )
+
   if (status === 'loading' || feature === null) {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-        {header}
-        <p role="status" className="text-sm text-muted-foreground">
-          正在加载…
-        </p>
-      </div>
+    return layout(
+      <p role="status" className="text-sm text-muted-foreground">
+        正在加载…
+      </p>,
     )
   }
 
   if (!feature.enabled) {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-        {header}
-        <div className="rounded-2xl border border-border bg-card px-5 py-8 text-center">
-          <ShieldAlert className="mx-auto size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-3 text-sm font-medium">赞助墙暂未开放</p>
-          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
-            服务端还没有配置登录会话密钥，配置后即可生成。
-          </p>
-        </div>
-      </div>
+    return layout(
+      <div className="rounded-2xl border border-border bg-card px-5 py-8 text-center">
+        <ShieldAlert className="mx-auto size-6 text-muted-foreground" aria-hidden />
+        <p className="mt-3 text-sm font-medium">赞助墙暂未开放</p>
+        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+          服务端还没有配置登录会话密钥，配置后即可生成。
+        </p>
+      </div>,
     )
   }
 
   if (status !== 'authenticated') {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-        {header}
-        <div className="rounded-2xl border border-border bg-card px-5 py-10 text-center">
-          <Frame className="mx-auto size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-3 text-sm font-medium">登录后生成你的赞助墙</p>
-          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
-            生成需要读取你的打赏通知（read:me）。
-          </p>
-          <Button
-            className="mt-5 gap-2"
-            disabled={!loginAvailable}
-            title={loginAvailable ? '使用 2libra 账号登录' : '登录暂未开放'}
-            onClick={() => void login({ notifications: true }).catch(() => undefined)}
-          >
-            <LogIn aria-hidden />
-            使用 2libra 账号登录
-          </Button>
-        </div>
-      </div>
+    return layout(
+      <div className="rounded-2xl border border-border bg-card px-5 py-10 text-center">
+        <Frame className="mx-auto size-6 text-muted-foreground" aria-hidden />
+        <p className="mt-3 text-sm font-medium">登录后生成你的赞助墙</p>
+        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+          生成需要读取你的打赏通知（read:me）。
+        </p>
+        <Button
+          className="mt-5 gap-2"
+          disabled={!loginAvailable}
+          title={loginAvailable ? '使用 2libra 账号登录' : '登录暂未开放'}
+          onClick={() => void login({ notifications: true }).catch(() => undefined)}
+        >
+          <LogIn aria-hidden />
+          使用 2libra 账号登录
+        </Button>
+      </div>,
     )
   }
 
@@ -405,209 +406,205 @@ export default function SponsorWallPage() {
       </p>
     ) : null
 
-  return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-      {header}
+  return layout(
+    <section className="overflow-hidden rounded-2xl border border-border bg-card">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold">@{user?.username} 的赞助墙</h2>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            固定 {feature.width}px 宽 · 按累计打赏取前 {feature.maxSponsors} 位
+          </p>
+        </div>
+        <Button
+          type="button"
+          className="gap-2"
+          disabled={busy}
+          onClick={() => void generate()}
+        >
+          {phase === 'generating' ? (
+            <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+          ) : (
+            <RefreshCw aria-hidden />
+          )}
+          {phase === 'generating'
+            ? '正在生成…'
+            : activePublish === null
+              ? '生成赞助墙'
+              : '重新生成'}
+        </Button>
+      </header>
 
-      <section className="overflow-hidden rounded-2xl border border-border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold">@{user?.username} 的赞助墙</h2>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              固定 {feature.width}px 宽 · 按累计打赏取前 {feature.maxSponsors} 位
-            </p>
-          </div>
-          <Button
-            type="button"
-            className="gap-2"
-            disabled={busy}
-            onClick={() => void generate()}
+      <div className="space-y-4 p-4 sm:p-5">
+        {error !== null && (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
           >
-            {phase === 'generating' ? (
-              <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-            ) : (
-              <RefreshCw aria-hidden />
+            {error}
+            {errorDetail !== null && (
+              <code className="mt-1 block break-all font-mono text-[10px] leading-relaxed opacity-80">
+                {errorDetail}
+              </code>
             )}
-            {phase === 'generating'
-              ? '正在生成…'
-              : activePublish === null
-                ? '生成赞助墙'
-                : '重新生成'}
-          </Button>
-        </header>
+            {needsAuthorization && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="ms-2 h-7 rounded-lg"
+                disabled={!loginAvailable}
+                onClick={() => void login({ notifications: true }).catch(() => undefined)}
+              >
+                重新授权
+              </Button>
+            )}
+          </div>
+        )}
 
-        <div className="space-y-4 p-4 sm:p-5">
-          {error !== null && (
-            <div
-              role="alert"
-              className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
-            >
-              {error}
-              {errorDetail !== null && (
-                <code className="mt-1 block break-all font-mono text-[10px] leading-relaxed opacity-80">
-                  {errorDetail}
-                </code>
-              )}
-              {needsAuthorization && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="ms-2 h-7 rounded-lg"
-                  disabled={!loginAvailable}
-                  onClick={() => void login({ notifications: true }).catch(() => undefined)}
-                >
-                  重新授权
-                </Button>
+        {wall === null ? (
+          activePublish === null ? (
+            <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
+              {phase === 'generating' ? (
+                <>
+                  <Loader2
+                    className="mx-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
+                    aria-hidden
+                  />
+                  <p role="status" className="mt-3 text-sm font-medium">
+                    正在读取打赏记录并加载头像…
+                  </p>
+                </>
+              ) : (
+                <>
+                  <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
+                  <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
+                </>
               )}
             </div>
-          )}
-
-          {wall === null ? (
-            activePublish === null ? (
-              <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
-                {phase === 'generating' ? (
-                  <>
-                    <Loader2
-                      className="mx-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
-                      aria-hidden
-                    />
-                    <p role="status" className="mt-3 text-sm font-medium">
-                      正在读取打赏记录并加载头像…
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
-                    <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div ref={resultRef} className="space-y-4">
-                <div className="overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
-                  <img
-                    src={link ?? undefined}
-                    alt="已发布的赞助墙"
-                    className="mx-auto block h-auto w-full max-w-full rounded-lg"
-                  />
-                </div>
-                {linkSection}
-                {statsLine}
-              </div>
-            )
           ) : (
             <div ref={resultRef} className="space-y-4">
-              <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
-                {objectUrl !== null && (
-                  <img
-                    key={objectUrl}
-                    src={objectUrl}
-                    alt="赞助墙预览"
-                    onLoad={() => setPreviewReady(true)}
-                    onError={() => setPreviewReady(true)}
-                    className={cn(
-                      'mx-auto block h-auto w-full max-w-full rounded-lg transition-opacity',
-                      previewReady ? 'opacity-100' : 'opacity-0',
-                    )}
-                  />
-                )}
-                {!previewReady && (
-                  <p className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <Loader2
-                      className="size-3.5 animate-spin motion-reduce:animate-none"
-                      aria-hidden
-                    />
-                    正在加载图片…
-                  </p>
-                )}
+              <div className="overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
+                <img
+                  src={link ?? undefined}
+                  alt="已发布的赞助墙"
+                  className="mx-auto block h-auto w-full max-w-full rounded-lg"
+                />
               </div>
-
-              {linkIsStale && (
-                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
-                  下方链接仍指向上一版；上传这张新图后会自动换成最新内容。
-                </p>
-              )}
               {linkSection}
               {statsLine}
-
-              {wall.avatars.placeholder > 0 && (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  头像已内联 {wall.avatars.loaded}/{wall.avatars.total} 张，其余
-                  {wall.avatars.placeholder} 位使用默认图案（上游没有头像或图片下载失败）。
+            </div>
+          )
+        ) : (
+          <div ref={resultRef} className="space-y-4">
+            <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
+              {objectUrl !== null && (
+                <img
+                  key={objectUrl}
+                  src={objectUrl}
+                  alt="赞助墙预览"
+                  onLoad={() => setPreviewReady(true)}
+                  onError={() => setPreviewReady(true)}
+                  className={cn(
+                    'mx-auto block h-auto w-full max-w-full rounded-lg transition-opacity',
+                    previewReady ? 'opacity-100' : 'opacity-0',
+                  )}
+                />
+              )}
+              {!previewReady && (
+                <p className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                  <Loader2
+                    className="size-3.5 animate-spin motion-reduce:animate-none"
+                    aria-hidden
+                  />
+                  正在加载图片…
                 </p>
               )}
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  className="gap-2"
-                  disabled={!actionsReady || downloading}
-                  onClick={() => void download('png')}
-                >
-                  {downloading ? (
-                    <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-                  ) : (
-                    <ImageDown aria-hidden />
-                  )}
-                  下载 PNG（{PNG_SCALE}×）
-                </Button>
+            {linkIsStale && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                下方链接仍指向上一版；上传这张新图后会自动换成最新内容。
+              </p>
+            )}
+            {linkSection}
+            {statsLine}
+
+            {wall.avatars.placeholder > 0 && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                头像已内联 {wall.avatars.loaded}/{wall.avatars.total} 张，其余
+                {wall.avatars.placeholder} 位使用默认图案（上游没有头像或图片下载失败）。
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                className="gap-2"
+                disabled={!actionsReady || downloading}
+                onClick={() => void download('png')}
+              >
+                {downloading ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                ) : (
+                  <ImageDown aria-hidden />
+                )}
+                下载 PNG（{PNG_SCALE}×）
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2"
+                disabled={!actionsReady}
+                onClick={() => void download('svg')}
+              >
+                <FileCode aria-hidden />
+                下载 SVG
+              </Button>
+              {feature.uploadEnabled && (
                 <Button
                   type="button"
                   variant="outline"
                   className="gap-2"
-                  disabled={!actionsReady}
-                  onClick={() => void download('svg')}
+                  disabled={
+                    !actionsReady || (published !== null && uploadedCurrent) || wall.ticket === ''
+                  }
+                  title={
+                    wall.ticket === ''
+                      ? '上传凭据签发失败，请重新生成'
+                      : activePublish === null
+                        ? '上传到图床'
+                        : '上传后固定链接会指向这张新图'
+                  }
+                  onClick={() => void upload()}
                 >
-                  <FileCode aria-hidden />
-                  下载 SVG
+                  {phase === 'uploading' ? (
+                    <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                  ) : (
+                    <UploadCloud aria-hidden />
+                  )}
+                  {phase === 'uploading'
+                    ? '正在上传…'
+                    : published !== null && uploadedCurrent
+                      ? '已上传'
+                      : activePublish === null
+                        ? '上传成固定链接'
+                        : '上传更新链接'}
                 </Button>
-                {feature.uploadEnabled && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="gap-2"
-                    disabled={
-                      !actionsReady || (published !== null && uploadedCurrent) || wall.ticket === ''
-                    }
-                    title={
-                      wall.ticket === ''
-                        ? '上传凭据签发失败，请重新生成'
-                        : activePublish === null
-                          ? '上传到图床'
-                          : '上传后固定链接会指向这张新图'
-                    }
-                    onClick={() => void upload()}
-                  >
-                    {phase === 'uploading' ? (
-                      <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-                    ) : (
-                      <UploadCloud aria-hidden />
-                    )}
-                    {phase === 'uploading'
-                      ? '正在上传…'
-                      : published !== null && uploadedCurrent
-                        ? '已上传'
-                        : activePublish === null
-                          ? '上传成固定链接'
-                          : '上传更新链接'}
-                  </Button>
-                )}
-              </div>
-
-              {downloadError !== null && (
-                <p className="text-[11px] text-destructive">{downloadError}</p>
-              )}
-
-              {wall.stats.truncated && (
-                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
-                  只扫描了最近 {wall.stats.scannedPages} 页打赏通知，更早的打赏没有进图。
-                </p>
               )}
             </div>
-          )}
-        </div>
-      </section>
-    </div>
+
+            {downloadError !== null && (
+              <p className="text-[11px] text-destructive">{downloadError}</p>
+            )}
+
+            {wall.stats.truncated && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                只扫描了最近 {wall.stats.scannedPages} 页打赏通知，更早的打赏没有进图。
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>,
   )
 }

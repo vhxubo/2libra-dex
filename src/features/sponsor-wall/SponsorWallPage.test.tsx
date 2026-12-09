@@ -81,6 +81,9 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   if (url.includes('/api/sponsor-wall/config')) {
     return Promise.resolve(Response.json(feature))
   }
+  if (url.includes('/api/sponsor-wall/gallery')) {
+    return Promise.resolve(Response.json({ count: 0, walls: [] }))
+  }
   if (url.includes('/api/sponsor-wall/generate')) {
     return Promise.resolve(generateError ?? Response.json(preview))
   }

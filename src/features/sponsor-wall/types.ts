@@ -69,3 +69,20 @@ export interface PublishPayload {
   /** 生成时拿到的上传凭据。 */
   ticket: string
 }
+
+/** 「大家的墙」里的一条：只包含可公开展示的字段。 */
+export interface GalleryWall {
+  username: string
+  /** 图床缩略图；没有就用 stableUrl 兜底。 */
+  thumb: string | null
+  /** 按用户名固定的稳定地址，永远指向最新一张。 */
+  stableUrl: string
+  sponsors: number
+  updatedAt: string
+}
+
+/** 大家都在用：已上传赞助墙的人数与列表。 */
+export interface GalleryData {
+  count: number
+  walls: GalleryWall[]
+}

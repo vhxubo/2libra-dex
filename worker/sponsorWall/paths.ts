@@ -29,9 +29,19 @@ export function userSlug(username: string): string {
   return slugify(username, 'anonymous')
 }
 
+/** KV 里「该用户名最新一张图」的键前缀；「大家的墙」按它列出所有人。 */
+export const LATEST_KEY_PREFIX = 'wall:latest:v1:'
+
 /** KV 里「该用户名最新一张图」的键。 */
 export function latestKey(username: string): string {
-  return `wall:latest:v1:${userSlug(username)}`
+  return `${LATEST_KEY_PREFIX}${userSlug(username)}`
+}
+
+/** 反向取出键里的用户名片段；不是本功能的键返回 null。 */
+export function usernameFromLatestKey(key: string): string | null {
+  if (!key.startsWith(LATEST_KEY_PREFIX)) return null
+  const slug = key.slice(LATEST_KEY_PREFIX.length)
+  return slug === '' ? null : slug
 }
 
 /** 稳定地址的路径部分：/sponsor-wall/image/<username>.svg。 */

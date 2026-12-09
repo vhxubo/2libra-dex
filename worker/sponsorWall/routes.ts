@@ -21,6 +21,7 @@ import {
   type SponsorWallConfig,
   type SponsorWallEnv,
 } from './config'
+import { listGallery } from './gallery'
 import { buildWall } from './generate'
 import { ImageHostError, MAX_UPLOAD_BYTES, uploadPng } from './imageHost'
 import { readLatest, writeLatest } from './latest'
@@ -86,6 +87,8 @@ export async function handleSponsorWallRequest(
   const route = `${request.method} ${url.pathname}`
 
   if (route === 'GET /api/sponsor-wall/config') return handleConfig(env)
+  // 「大家的墙」对所有人可见：没登录也能看到「多少人在用」，不需要会话密钥
+  if (route === 'GET /api/sponsor-wall/gallery') return handleGallery(env)
 
   const secret = env.AUTH_SESSION_KEY
   if (secret === undefined) return json({ message: '登录功能尚未配置' }, { status: 503 })
@@ -114,6 +117,12 @@ function handleConfig(env: SponsorWallRouteEnv): Response {
     maxSponsors: WALL_MAX_SPONSORS,
     pageUrl: WALL_PAGE_URL,
   })
+}
+
+/** 公开展示：已上传的墙列表与人数，短缓存即可，KV 本身最终一致。 */
+async function handleGallery(env: SponsorWallRouteEnv): Promise<Response> {
+  const data = await listGallery(env.SPONSOR_WALL_KV)
+  return json(data, { headers: { 'Cache-Control': 'public, max-age=60' } })
 }
 
 /**

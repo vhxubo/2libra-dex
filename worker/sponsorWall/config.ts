@@ -23,10 +23,20 @@ export const WALL_IMAGE_PATH = `${WALL_PAGE_PATH}/image`
 /** EasyImages 2.0 图床接口。密钥不进仓库，走 SPONSOR_WALL_IMAGE_TOKEN。 */
 export const IMAGE_API = 'https://pic.mxpy.cn/api/index.php'
 
-/** KV 只需这三个方法，避免为一个可选绑定引入 workers-types。 */
+/** KV 只需这几个方法，避免为一个可选绑定引入 workers-types。 */
 export interface SponsorWallKV {
   get(key: string): Promise<string | null>
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+  /** 列举键：只用于「大家的墙」；老 mock / 未实现的绑定可以缺这个方法。 */
+  list?(options?: {
+    prefix?: string
+    limit?: number
+    cursor?: string
+  }): Promise<{
+    keys: Array<{ name: string }>
+    list_complete: boolean
+    cursor?: string
+  }>
 }
 
 export interface SponsorWallEnv {

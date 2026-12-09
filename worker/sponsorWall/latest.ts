@@ -37,7 +37,11 @@ export async function readLatest(
   username: string,
 ): Promise<LatestWall | null> {
   if (kv === undefined) return null
-  const raw = await kv.get(latestKey(username)).catch(() => null)
+  return parseLatest(await kv.get(latestKey(username)).catch(() => null))
+}
+
+/** 从 KV 原始值解析记录；键坏了 / 值缺字段都当没有，避免一条脏数据毁掉整页。 */
+export function parseLatest(raw: string | null): LatestWall | null {
   if (raw === null || raw === '') return null
   const parsed: unknown = (() => {
     try {

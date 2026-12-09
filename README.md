@@ -131,6 +131,12 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 上传成功后，图片下方提供固定图片地址、可贴到 GitHub README 的嵌入代码，以及居中的 HTML 片段。嵌入代码通过 `<picture>` 按页面主题选择 `?theme=light` 或 `?theme=dark`，浅色和深色原图也可分别打开。
 
+### 大家的墙(使用人数)
+
+页面最上方是公开的「大家的墙」:醒目的「已有 N 人在用赞助墙」+ 已上传墙的缩略图网格,未登录也能看到。口径是 **KV 里已有固定链接的墙数**——只有 `publish` 成功才会写 KV,生成但没上传的不算;这些墙本来就是用户主动嵌入 README 的公开图片,聚合展示不额外暴露隐私。人数取服务端返回的 `count`,网格最多展示 12 张、按更新时间从新到旧。
+
+数据来自 `listGallery()`:`kv.list` 按 `wall:latest:v1:` 前缀分页扫键,坏值、非本功能的键(冷却键)跳过,单条读取失败不影响整页;未绑 KV、没有 `list` 方法或 list 报错时降级为 0 人。KV 的 list 是最终一致的,刚上传的墙可能几十秒后才出现。列表接口带 60 秒客户端缓存。
+
 ### 为什么图片必须由服务端生成
 
 浏览器不提交任何素材。Worker 自己扫打赏通知、取头像、渲染 SVG;上传时图床上出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往图床里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
@@ -193,6 +199,7 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
+| `GET` | `/api/sponsor-wall/gallery` | 公开,无需登录:`{ count, walls: [{ username, thumb, stableUrl, sponsors, updatedAt }] }`;统计已上传赞助墙的人数,客户端缓存 60 秒 |
 | `GET` | `/api/sponsor-wall/mine` | 需登录,返回 `{ wall: null }` 或 `{ wall: { url, thumb, darkUrl, updatedAt, sponsors, stableUrl, stablePath } }`;只按当前会话用户名查 KV,不重新生成 |
 | `POST` | `/api/sponsor-wall/generate` | 无需请求体,返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
 | `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),返回图床直链、深色直链(如有)与稳定地址 |
@@ -266,8 +273,9 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
     identicon.ts         # 无头像时用 jdenticon 按用户名生成默认头像(内联成 <g>,不额外发请求)
     render.ts            # 版式计算与 SVG 渲染(左下线上路径 / 右下更新时间)
     imageHost.ts         # EasyImages 图床:PNG 校验 + multipart 上传
-    latest.ts            # KV 里的「用户名 → 最新一张图」映射
-    paths.ts             # 用户名 → 稳定地址(/sponsor-wall/image/<用户名>.svg)
+    latest.ts            # KV 里的「用户名 → 最新一张图」映射与解析
+    gallery.ts           # 列出所有已上传的墙并统计人数(分页、跳过脏数据)
+    paths.ts             # 用户名 → 稳定地址、KV 键前缀与反向解析
     config.ts            # 环境变量解析(仓库、分支、上限)
     types.ts             # 共享类型
   session.ts             # 会话令牌签发/校验(HMAC 签名 cookie)
@@ -313,6 +321,7 @@ src/
     api.ts types.ts      # 接口调用与数据形状
     download.ts          # SVG → 2 倍 PNG(浏览器 canvas 导出)与 SVG 下载
     SponsorWallPage.tsx  # 页面:生成、预览、下载、上传与稳定链接
+    GallerySection.tsx   # 大家的墙:使用人数统计 + 缩略图网格(公开可见)
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
   test/setup.ts          # Vitest 测试环境准备
 ```

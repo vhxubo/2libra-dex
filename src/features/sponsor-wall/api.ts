@@ -1,5 +1,6 @@
 /** 赞助墙接口调用：生成只读上游，图片由服务端渲染；上传由 Worker 转存图床。 */
 import type {
+  GalleryData,
   PublishPayload,
   SavedWall,
   SponsorWallFeatureConfig,
@@ -58,6 +59,13 @@ export async function generateWall(): Promise<WallPreview> {
   })
   if (!response.ok) throw await readError(response)
   return (await response.json()) as WallPreview
+}
+
+/** 大家的墙：已上传的人数与列表，公开可读，不依赖登录。 */
+export async function fetchGallery(): Promise<GalleryData> {
+  const response = await fetch('/api/sponsor-wall/gallery')
+  if (!response.ok) throw await readError(response)
+  return (await response.json()) as GalleryData
 }
 
 /** 上传：把浏览器栅格化好的 PNG 交给 Worker，由它提交图床并记录映射。 */
