@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
@@ -98,9 +99,11 @@ afterEach(() => {
 
 function renderPanel(badgeId: 'warm_hearted' | 'good_point', total: number | null = 240) {
   return render(
-    <AuthProvider>
-      <ReactionBreakdown badgeId={badgeId} total={total} />
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider>
+        <ReactionBreakdown badgeId={badgeId} total={total} />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 

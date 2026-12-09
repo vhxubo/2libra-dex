@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
@@ -194,9 +195,11 @@ afterEach(() => {
 
 function renderPage() {
   return render(
-    <AuthProvider>
-      <InteractionsPage />
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider>
+        <InteractionsPage />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 

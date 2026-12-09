@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
-import { LogIn, Scale } from 'lucide-react'
+import { NavLink, useMatch } from 'react-router-dom'
+import { LogIn, RotateCw, Scale } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/AuthContext'
 import { UserMenu } from '@/features/auth/components/UserMenu'
@@ -9,25 +9,45 @@ import { ThemeToggle } from './ThemeToggle'
 
 /** 导航栏登录入口：已登录显示用户菜单，未登录显示登录按钮。 */
 function HeaderAuth() {
-  const { status, loginAvailable, login } = useAuth()
+  const { status, loginAvailable, login, refresh, reauthorizationRequired, sessionUnavailable } = useAuth()
   const [pending, setPending] = useState(false)
+  const onCallback = useMatch('/auth/callback') !== null
 
+  if (onCallback) return null
   if (status === 'authenticated') return <UserMenu />
   if (status === 'loading') return null
+  if (sessionUnavailable && loginAvailable) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="shrink-0"
+        disabled={pending}
+        title="暂时无法检查登录状态"
+        onClick={() => {
+          setPending(true)
+          void refresh().finally(() => setPending(false))
+        }}
+      >
+        <RotateCw aria-hidden />
+        重试登录状态
+      </Button>
+    )
+  }
   return (
     <Button
       variant="ghost"
       size="sm"
       className="shrink-0"
       disabled={!loginAvailable || pending}
-      title={loginAvailable ? '使用 2libra 账号登录' : '登录暂未开放'}
+      title={loginAvailable ? '使用 2libra 账号授权' : '登录暂未开放'}
       onClick={() => {
         setPending(true)
         void login().catch(() => setPending(false))
       }}
     >
       <LogIn aria-hidden />
-      登录
+      {reauthorizationRequired ? '重新授权' : '登录'}
     </Button>
   )
 }

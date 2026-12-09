@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,6 +32,7 @@ let feature: SponsorWallFeatureConfig = {
   pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
 }
 let publishBody: unknown = null
+let generateError: Response | null = null
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240"><rect class="card"/></svg>'
@@ -55,6 +57,7 @@ const preview = {
 
 const published = {
   url: 'https://pic.mxpy.cn/i/2026/12/09/abc.png',
+  darkUrl: 'https://pic.mxpy.cn/i/2026/12/09/abc-dark.png',
   thumb: null,
   updatedAt: '2026-12-09 12:00',
   stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
@@ -75,7 +78,7 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
     return Promise.resolve(Response.json(feature))
   }
   if (url.includes('/api/sponsor-wall/generate')) {
-    return Promise.resolve(Response.json(preview))
+    return Promise.resolve(generateError ?? Response.json(preview))
   }
   if (url.includes('/api/sponsor-wall/publish')) {
     publishBody = JSON.parse(String(init?.body ?? '{}'))
@@ -89,6 +92,7 @@ beforeEach(() => {
   fetchMock.mockClear()
   sessionUser = testUser
   publishBody = null
+  generateError = null
   feature = {
     enabled: true,
     uploadEnabled: true,
@@ -110,9 +114,11 @@ afterEach(() => {
 
 function renderPage() {
   return render(
-    <AuthProvider>
-      <SponsorWallPage />
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider>
+        <SponsorWallPage />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -127,12 +133,23 @@ async function generate() {
 }
 
 describe('SponsorWallPage', () => {
-  it('未登录时引导登录并说明需要 read:economy', async () => {
+  it('未登录时引导登录并说明需要 read:me', async () => {
     sessionUser = null
     renderPage()
     expect(await screen.findByText('登录后生成你的赞助墙')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /使用 2libra 账号登录/ })).toBeInTheDocument()
     expect(screen.getByText(/read:me/)).toBeInTheDocument()
+  })
+
+  it('缺少读取通知的权限时在错误提示旁提供重新授权按钮', async () => {
+    generateError = Response.json(
+      { message: '2libra 授权缺少读取通知的权限，请重新授权', code: 'insufficient_scope' },
+      { status: 403 },
+    )
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: '生成赞助墙' }))
+    expect(await screen.findByRole('button', { name: '重新授权' })).toBeEnabled()
   })
 
   it('服务端未开放时给出提示', async () => {
@@ -173,10 +190,18 @@ describe('SponsorWallPage', () => {
     expect(await screen.findByText(published.stableUrl)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '图片地址' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
-    expect(screen.getByText(`![2libra 赞助者墙](${published.stableUrl})`)).toBeInTheDocument()
+    const snippets = screen.getAllByText(/<picture>/)
+    expect(snippets).toHaveLength(2)
+    for (const snippet of snippets) {
+      expect(snippet).toHaveTextContent(
+        `media="(prefers-color-scheme: dark)" srcset="${published.stableUrl}?theme=dark"`,
+      )
+      expect(snippet).toHaveTextContent(`<img src="${published.stableUrl}?theme=light"`)
+    }
     expect(screen.getByRole('button', { name: '复制 Markdown' })).toBeInTheDocument()
-    expect(screen.getByText(/<img src="https:\/\/2libra-dex\.vhxubo\.com\/sponsor-wall\/image/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制 HTML' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看浅色原图' })).toHaveAttribute('href', published.url)
+    expect(screen.getByRole('link', { name: '查看深色原图' })).toHaveAttribute('href', published.darkUrl)
     // 真实地址必须挨着图片：出现在支撑者统计行之前
     expect(
       screen

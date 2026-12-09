@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuthCallbackPage from './AuthCallbackPage'
 import { AuthProvider } from './AuthContext'
+import { SiteHeader } from '@/app/SiteHeader'
 
 const testUser = {
   id: 'u1',
@@ -13,6 +16,7 @@ const testUser = {
 }
 
 let sessionUser: typeof testUser | null = null
+let sessionUnavailable = false
 let exchangeHandler: () => Response = () => Response.json({ user: testUser })
 
 const fetchMock = vi.fn((...args: [RequestInfo | URL, RequestInit?]): Promise<Response> => {
@@ -22,6 +26,7 @@ const fetchMock = vi.fn((...args: [RequestInfo | URL, RequestInit?]): Promise<Re
     return Promise.resolve(Response.json({ client_id: 'cid', redirect_uri: 'https://app/cb' }))
   }
   if (url.includes('/api/auth/session')) {
+    if (sessionUnavailable) return Promise.resolve(Response.json({}, { status: 502 }))
     return Promise.resolve(Response.json({ user: sessionUser }, { status: sessionUser ? 200 : 401 }))
   }
   if (url.includes('/api/auth/exchange')) {
@@ -37,14 +42,16 @@ function BadgesProbe() {
 
 function renderPage(query: string) {
   return render(
-    <MemoryRouter initialEntries={[`/auth/callback${query}`]}>
-      <AuthProvider>
-        <Routes>
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
-          <Route path="/badges" element={<BadgesProbe />} />
-        </Routes>
-      </AuthProvider>
-    </MemoryRouter>,
+    <StrictMode>
+      <MemoryRouter initialEntries={[`/auth/callback${query}`]}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            <Route path="/badges" element={<BadgesProbe />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>
+    </StrictMode>,
   )
 }
 
@@ -52,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockClear()
   sessionUser = null
+  sessionUnavailable = false
   exchangeHandler = () => {
     sessionUser = testUser
     return Response.json({ user: testUser })
@@ -74,6 +82,9 @@ describe('AuthCallbackPage', () => {
       String(input).includes('/api/auth/exchange'),
     )
     expect(exchangeCalls).toHaveLength(1)
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((url) =>
+      url.endsWith('/exchange') || url.endsWith('/session'),
+    )).toEqual(['/api/auth/exchange', '/api/auth/session'])
     expect(JSON.parse(String(exchangeCalls[0][1]?.body))).toEqual({
       code: 'abc',
       code_verifier: 'verifier-1',
@@ -132,6 +143,39 @@ describe('AuthCallbackPage', () => {
     renderPage('?code=abc&state=state-1')
 
     expect(await screen.findByText('授权码已过期')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新授权' })).toBeInTheDocument()
     expect(screen.queryByTestId('badges-page')).not.toBeInTheDocument()
+  })
+
+  it('交换成功后的会话检查可重试，授权码只使用一次', async () => {
+    sessionStorage.setItem('oauth_state', 'state-1')
+    sessionStorage.setItem('oauth_code_verifier', 'verifier-1')
+    sessionStorage.setItem('oauth_return_to', '/badges?badge=open_handed')
+    sessionUnavailable = true
+    renderPage('?code=abc&state=state-1')
+
+    const retry = await screen.findByRole('button', { name: '重试会话' })
+    sessionUnavailable = false
+    await userEvent.click(retry)
+    expect(await screen.findByTestId('badges-page')).toHaveAttribute('data-search', '?badge=open_handed')
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/exchange'))).toHaveLength(1)
+  })
+})
+
+describe('导航栏授权入口', () => {
+  function renderHeader() {
+    return render(<MemoryRouter><AuthProvider><SiteHeader /></AuthProvider></MemoryRouter>)
+  }
+
+  it('会话恢复暂时失败时可以重试，恢复后用户菜单提供重新授权', async () => {
+    sessionUnavailable = true
+    sessionUser = testUser
+    renderHeader()
+
+    const retry = await screen.findByRole('button', { name: '重试登录状态' })
+    sessionUnavailable = false
+    await userEvent.click(retry)
+    await userEvent.click(await screen.findByRole('button', { name: '用户菜单（jimmy）' }))
+    expect(screen.getByRole('menuitem', { name: '重新授权' })).toBeEnabled()
   })
 })

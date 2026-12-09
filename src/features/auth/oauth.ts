@@ -5,6 +5,17 @@ export const OAUTH_AUTHORIZE_URL = 'https://2libra.com/oauth/authorize'
 const STATE_STORAGE_KEY = 'oauth_state'
 const VERIFIER_STORAGE_KEY = 'oauth_code_verifier'
 const RETURN_TO_STORAGE_KEY = 'oauth_return_to'
+const SCOPE_STORAGE_KEY = 'oauth_scope'
+
+export interface ScopeOptions {
+  economy?: boolean
+  notifications?: boolean
+}
+
+export function parseScopeOptions(scope: unknown): ScopeOptions {
+  const scopes = typeof scope === 'string' ? scope.split(/\s+/) : []
+  return { economy: scopes.includes('read:economy'), notifications: scopes.includes('read:me') }
+}
 
 /**
  * 授权申请的 scope：`profile` 覆盖 `/v1/me`，`read` 覆盖公开读端点
@@ -18,7 +29,7 @@ const BASE_SCOPE = 'read profile'
  * - `read:me`：通知列表（`/v1/me/notifications`），「收到的打赏」与赞助墙头像走这里。
  * 互动统计同时读流水与打赏通知，一次授权就能覆盖两个来源。
  */
-export function buildScope(options?: { economy?: boolean; notifications?: boolean }): string {
+export function buildScope(options?: ScopeOptions): string {
   const scopes = [BASE_SCOPE]
   if (options?.economy === true) scopes.push('read:economy')
   if (options?.notifications === true) scopes.push('read:me')
@@ -30,7 +41,7 @@ export function buildAuthorizeUrl(
   config: AuthConfig,
   state: string,
   codeChallenge: string,
-  options?: { economy?: boolean; notifications?: boolean },
+  options?: ScopeOptions,
 ): string {
   const params = new URLSearchParams({
     client_id: config.client_id,
@@ -88,20 +99,34 @@ export function parseCallbackParams(params: URLSearchParams): OAuthCallbackParam
 }
 
 /** 记录本次授权的 state、PKCE verifier 与回跳路径，供回跳后一次性校验。 */
-export function stashOAuthState(state: string, verifier: string, returnTo?: string): void {
-  try {
-    sessionStorage.setItem(STATE_STORAGE_KEY, state)
-    sessionStorage.setItem(VERIFIER_STORAGE_KEY, verifier)
-    if (isSameOriginPath(returnTo)) sessionStorage.setItem(RETURN_TO_STORAGE_KEY, returnTo)
-    else sessionStorage.removeItem(RETURN_TO_STORAGE_KEY)
-  } catch {
-    // sessionStorage 不可用时回跳校验必然失败，用户重新发起登录即可
-  }
+export function stashOAuthState(state: string, verifier: string, returnTo?: string, scope?: string): void {
+  sessionStorage.setItem(STATE_STORAGE_KEY, state)
+  sessionStorage.setItem(VERIFIER_STORAGE_KEY, verifier)
+  if (isSameOriginPath(returnTo)) sessionStorage.setItem(RETURN_TO_STORAGE_KEY, returnTo)
+  else sessionStorage.removeItem(RETURN_TO_STORAGE_KEY)
+  if (scope) sessionStorage.setItem(SCOPE_STORAGE_KEY, scope)
+  else sessionStorage.removeItem(SCOPE_STORAGE_KEY)
 }
 
 /** 只接受站内路径，避免把授权回跳变成开放重定向。 */
 function isSameOriginPath(path: string | undefined): path is string {
-  return path !== undefined && path.length <= 500 && path.startsWith('/') && !path.startsWith('//')
+  return (
+    path !== undefined &&
+    path.length <= 500 &&
+    path.startsWith('/') &&
+    !path.startsWith('//') &&
+    !/[\\\t\r\n]/.test(path) &&
+    !/^\/auth\/callback\/*(?:[?#]|$)/i.test(path)
+  )
+}
+
+/** 授权失败时重试，沿用仍保存在当前标签页的页面地址与申请权限。 */
+export function readOAuthRequest(): { returnTo?: string; options: ScopeOptions } {
+  const path = sessionStorage.getItem(RETURN_TO_STORAGE_KEY) ?? undefined
+  return {
+    returnTo: isSameOriginPath(path) ? path : undefined,
+    options: parseScopeOptions(sessionStorage.getItem(SCOPE_STORAGE_KEY)),
+  }
 }
 
 /** 取出并清除授权前所在页面；没有记录时返回 null。 */
@@ -109,6 +134,7 @@ export function consumeOAuthReturnTo(): string | null {
   try {
     const path = sessionStorage.getItem(RETURN_TO_STORAGE_KEY)
     sessionStorage.removeItem(RETURN_TO_STORAGE_KEY)
+    sessionStorage.removeItem(SCOPE_STORAGE_KEY)
     return isSameOriginPath(path ?? undefined) ? path : null
   } catch {
     return null

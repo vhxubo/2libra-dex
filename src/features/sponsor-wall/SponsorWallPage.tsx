@@ -33,13 +33,18 @@ function formatCoins(value: number): string {
   return new Intl.NumberFormat('zh-CN').format(value)
 }
 
-/** 最通用的 markdown 图片写法：直接贴到 README / 公众号 / 论文里都能用。 */
 function markdownImage(url: string): string {
   return `![2libra 赞助者墙](${url})`
 }
 
-function htmlSnippet(url: string, width: number): string {
-  return `<p align="center">\n  <img src="${url}" alt="2libra 赞助者墙" width="${width}" />\n</p>`
+function imageMarkup(url: string, width: number, themed: boolean): string {
+  const image = `<img src="${themed ? `${url}?theme=light` : url}" alt="2libra 赞助者墙" width="${width}" />`
+  if (!themed) return image
+  return `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${url}?theme=dark" />
+  <source media="(prefers-color-scheme: light)" srcset="${url}?theme=light" />
+  ${image}
+</picture>`
 }
 
 /** PNG Blob → base64（去掉 data URL 前缀），交给 Worker 转存图床。 */
@@ -86,7 +91,7 @@ export default function SponsorWallPage() {
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
-  const [unauthorized, setUnauthorized] = useState(false)
+  const [needsAuthorization, setNeedsAuthorization] = useState(false)
   const [wall, setWall] = useState<WallPreview | null>(null)
   const [published, setPublished] = useState<WallPublish | null>(null)
   const [previewReady, setPreviewReady] = useState(false)
@@ -146,7 +151,7 @@ export default function SponsorWallPage() {
     setElapsed(0)
     setError(null)
     setErrorDetail(null)
-    setUnauthorized(false)
+    setNeedsAuthorization(false)
     setPublished(null)
     setDownloadError(null)
     setPreviewReady(false)
@@ -156,7 +161,9 @@ export default function SponsorWallPage() {
       if (cause instanceof WallApiError) {
         setError(cause.message)
         setErrorDetail(cause.detail ?? null)
-        if (cause.status === 401) setUnauthorized(true)
+        setNeedsAuthorization(
+          cause.status === 401 || (cause.status === 403 && cause.code === 'insufficient_scope'),
+        )
       } else {
         setError('生成失败，请检查网络后重试')
       }
@@ -171,6 +178,7 @@ export default function SponsorWallPage() {
     setPhase('uploading')
     setError(null)
     setErrorDetail(null)
+    setNeedsAuthorization(false)
     try {
       const [lightPng, darkPng] = await Promise.all([
         svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'light' }),
@@ -185,7 +193,7 @@ export default function SponsorWallPage() {
       if (cause instanceof WallApiError) {
         setError(cause.message)
         setErrorDetail(cause.detail ?? null)
-        if (cause.status === 401) setUnauthorized(true)
+        if (cause.status === 401) setNeedsAuthorization(true)
       } else {
         setError('上传失败，请稍后重试，或先下载图片自行托管')
       }
@@ -291,6 +299,10 @@ export default function SponsorWallPage() {
   const busy = phase !== 'idle'
   const actionsReady = previewReady && !busy
   const link = published === null ? null : (published.stableUrl ?? published.url)
+  const hasStableLink = published?.stableUrl != null
+  const embed = link === null ? '' : imageMarkup(link, feature.width, hasStableLink)
+  const markdown = link !== null && !hasStableLink ? markdownImage(link) : embed
+  const html = `<p align="center">\n  ${embed.replaceAll('\n', '\n  ')}\n</p>`
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
@@ -331,15 +343,16 @@ export default function SponsorWallPage() {
                   {errorDetail}
                 </code>
               )}
-              {unauthorized && (
+              {needsAuthorization && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   className="ms-2 h-7 rounded-lg"
+                  disabled={!loginAvailable}
                   onClick={() => void login({ notifications: true }).catch(() => undefined)}
                 >
-                  重新登录
+                  重新授权
                 </Button>
               )}
             </div>
@@ -420,20 +433,20 @@ export default function SponsorWallPage() {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-xs font-medium text-muted-foreground">Markdown</h3>
-                      <CopyButton value={markdownImage(link)} label="复制 Markdown" />
+                      <CopyButton value={markdown} label="复制 Markdown" />
                     </div>
                     <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
-                      {markdownImage(link)}
+                      {markdown}
                     </pre>
                   </div>
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-xs font-medium text-muted-foreground">HTML（居中）</h3>
-                      <CopyButton value={htmlSnippet(link, feature.width)} label="复制 HTML" />
+                      <CopyButton value={html} label="复制 HTML" />
                     </div>
                     <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
-                      {htmlSnippet(link, feature.width)}
+                      {html}
                     </pre>
                   </div>
 
@@ -450,15 +463,25 @@ export default function SponsorWallPage() {
                       <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
                         <a href={published.url} target="_blank" rel="noreferrer noopener">
                           <ExternalLink aria-hidden />
-                          查看原图
+                          查看浅色原图
                         </a>
                       </Button>
+                      {published.darkUrl && (
+                        <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
+                          <a href={published.darkUrl} target="_blank" rel="noreferrer noopener">
+                            <ExternalLink aria-hidden />
+                            查看深色原图
+                          </a>
+                        </Button>
+                      )}
                     </div>
                   )}
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    这个地址永远返回该用户名最新一张，并按阅读器的浅色/深色主题自动切换；GitHub
-                    的图片代理会自己缓存，换图后可能需要几小时。
-                  </p>
+                  {hasStableLink && (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      在 GitHub README 中请使用上方的嵌入代码，以便按页面主题选图。重新发布后地址保持固定，
+                      GitHub 的图片缓存可能需要几小时才更新。
+                    </p>
+                  )}
                 </div>
               )}
 

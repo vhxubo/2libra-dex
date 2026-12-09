@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
@@ -78,9 +79,11 @@ afterEach(() => {
 
 function renderPanel(tipOutCoins: number | null = 1000) {
   return render(
-    <AuthProvider>
-      <RewardBreakdown tipOutCoins={tipOutCoins} />
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider>
+        <RewardBreakdown tipOutCoins={tipOutCoins} />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 

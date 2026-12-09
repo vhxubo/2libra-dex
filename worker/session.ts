@@ -95,8 +95,8 @@ export async function verifySessionData(token: string, secret: string): Promise<
   const signature = token.slice(dot + 1)
   if (!TOKEN_SEGMENT_PATTERN.test(body) || !TOKEN_SEGMENT_PATTERN.test(signature)) return null
   const expected = await hmacSign(body, secret)
-  if (!timingSafeEqual(fromBase64Url(signature), expected)) return null
   try {
+    if (!timingSafeEqual(fromBase64Url(signature), expected)) return null
     const payload = JSON.parse(
       new TextDecoder().decode(fromBase64Url(body)),
     ) as Partial<SessionPayload>

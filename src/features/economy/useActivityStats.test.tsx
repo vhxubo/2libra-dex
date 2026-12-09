@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -97,7 +98,11 @@ function ThreeProbes() {
 }
 
 function renderProbe(node: ReactNode = <RewardProbe />) {
-  return render(<AuthProvider>{node}</AuthProvider>)
+  return render(
+    <MemoryRouter>
+      <AuthProvider>{node}</AuthProvider>
+    </MemoryRouter>,
+  )
 }
 
 function activityCalls() {

@@ -42,6 +42,8 @@ const GENERATE_COOLDOWN_SECONDS = 5
 /** base64 文本长度上限（8 MB 原始字节约 10.7 M 字符）。 */
 const MAX_IMAGE_TEXT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 64
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47]
+const WALL_CLIENT_CACHE = 'public, max-age=60'
+const WALL_EDGE_CACHE = 'public, max-age=86400'
 
 function json(body: unknown, init: ResponseInit = {}): Response {
   return Response.json(body, {
@@ -322,18 +324,18 @@ async function handlePublish(
 /**
  * 稳定地址：`/sponsor-wall/image/<username>.svg`。
  *
- * 按用户名读最新映射再代理图床原图——走自己的域名既能绕开图床的防盗链，
- * 也保证重新生成后旧链接立刻指向新图。缓存只留 1 分钟，避免长缓存挡住更新。
+ * 先读最新映射，再按图片版本查边缘缓存。客户端缓存一分钟。
  */
 export async function handleSponsorWallImage(
   request: Request,
   env: SponsorWallRouteEnv,
+  context?: { waitUntil(promise: Promise<unknown>): void },
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
-  const { pathname } = new URL(request.url)
-  const name = parseStableImagePath(pathname)
+  const url = new URL(request.url)
+  const name = parseStableImagePath(url.pathname)
   if (name === null) return new Response('Not Found', { status: 404 })
 
   const latest = await readLatest(env.SPONSOR_WALL_KV, name)
@@ -344,17 +346,61 @@ export async function handleSponsorWallImage(
     })
   }
 
-  let lightResponse: Response
-  let darkResponse: Response | null = null
+  const theme = url.searchParams.get('theme')
+  const darkUrl = theme === 'light' || theme === 'dark' ? null : latest.darkUrl
+  const imageUrl = theme === 'dark' ? (latest.darkUrl ?? latest.url) : latest.url
+  const head = request.method === 'HEAD'
+  const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default
+  let cacheKey: Request | undefined
+  if (cache !== undefined) {
+    // 图上时间精度只有一分钟，同一分钟内重新发布也要用图床地址区分。
+    const version = JSON.stringify([imageUrl, darkUrl, latest.updatedAt])
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(version))
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    url.pathname = stableImagePath(name)
+    url.search = `?wall-cache-v1=${hash}`
+    cacheKey = new Request(url)
+    const cached = await cache.match(cacheKey).catch(() => undefined)
+    if (cached !== undefined) {
+      const headers = new Headers(cached.headers)
+      headers.set('Cache-Control', WALL_CLIENT_CACHE)
+      // 边缘缓存的版本地址和客户端访问的稳定地址有独立的有效期。
+      headers.delete('Age')
+      headers.delete('Date')
+      if (head) void cached.body?.cancel().catch(() => undefined)
+      return new Response(head ? null : cached.body, { headers })
+    }
+  }
+
+  const response = await renderWallImage(userSlug(name), imageUrl, darkUrl, latest.updatedAt, head)
+  if (!head && response.ok && cache !== undefined && cacheKey !== undefined && context !== undefined) {
+    const stored = response.clone()
+    stored.headers.set('Cache-Control', WALL_EDGE_CACHE)
+    context.waitUntil(cache.put(cacheKey, stored).catch(() => undefined))
+  }
+  return response
+}
+
+async function renderWallImage(
+  name: string,
+  imageUrl: string,
+  darkUrl: string | null,
+  updatedAt: string,
+  head: boolean,
+): Promise<Response> {
+  let images: [Response, Response | null]
   try {
-    lightResponse = await fetchWallImage(latest.url)
-    if (latest.darkUrl !== null) darkResponse = await fetchWallImage(latest.darkUrl)
+    images = await Promise.all([
+      fetchWallImage(imageUrl),
+      darkUrl === null ? null : fetchWallImage(darkUrl),
+    ])
   } catch {
     return new Response('图床暂时不可用', {
       status: 502,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     })
   }
+  const [lightResponse, darkResponse] = images
   if (!lightResponse.ok || (darkResponse !== null && !darkResponse.ok)) {
     return new Response('图床上的图片不存在', {
       status: 502,
@@ -363,15 +409,16 @@ export async function handleSponsorWallImage(
   }
 
   const cacheHeaders = {
-    'Cache-Control': 'public, max-age=60',
+    'Cache-Control': WALL_CLIENT_CACHE,
     // 方便排查「拿到的是哪一版」
-    'X-Wall-Updated-At': latest.updatedAt,
+    'X-Wall-Updated-At': updatedAt,
   }
 
-  // 老记录只有一张图：保持原来的纯 PNG 代理行为。
+  // 显式主题和旧版单图都直接代理一张 PNG。
   if (darkResponse === null) {
     const contentType = (lightResponse.headers.get('content-type') ?? '').toLowerCase()
-    return new Response(request.method === 'HEAD' ? null : lightResponse.body, {
+    if (head) void lightResponse.body?.cancel().catch(() => undefined)
+    return new Response(head ? null : lightResponse.body, {
       headers: {
         'Content-Type': contentType.startsWith('image/') ? contentType : 'image/png',
         ...cacheHeaders,
@@ -405,7 +452,7 @@ export async function handleSponsorWallImage(
     dark: darkBytes,
     title: `2libra 赞助者墙 · @${name}`,
   })
-  return new Response(request.method === 'HEAD' ? null : svg, {
+  return new Response(head ? null : svg, {
     headers: { 'Content-Type': 'image/svg+xml; charset=utf-8', ...cacheHeaders },
   })
 }

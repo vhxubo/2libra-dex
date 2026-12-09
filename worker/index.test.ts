@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
-import { createSessionToken, verifySessionData } from './session'
+import { createSessionToken, readSessionToken, verifySessionData } from './session'
 import { openTokens, sealTokens } from './tokens'
 
 const env = {
@@ -219,7 +219,7 @@ describe('GET /api/auth/session', () => {
     const res = await worker.fetch(sessionRequest(token), authEnv)
 
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: testUser })
+    expect(await res.json()).toEqual({ user: testUser, scope: 'read profile' })
     expect(res.headers.get('set-cookie')).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -285,8 +285,58 @@ describe('GET /api/auth/session', () => {
     const res = await worker.fetch(sessionRequest(token), authEnv)
 
     expect(res.status).toBe(401)
-    expect(await res.json()).toEqual({ message: '刷新令牌已失效' })
+    expect(await res.json()).toEqual({
+      user: null,
+      code: 'reauthorization_required',
+      message: '刷新令牌已失效',
+      scope: 'read profile',
+    })
     expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
+  })
+
+  it('没有 Cookie 时返回未登录；格式损坏的 Cookie 返回可重新授权的 401', async () => {
+    const anonymous = await worker.fetch(makeRequest('/api/auth/session'), authEnv)
+    expect(anonymous.status).toBe(401)
+    expect(anonymous.headers.get('set-cookie')).toBeNull()
+
+    const invalid = await worker.fetch(sessionRequest('payload.a'), authEnv)
+    expect(invalid.status).toBe(401)
+    expect(await invalid.json()).toMatchObject({ code: 'reauthorization_required' })
+    expect(invalid.headers.get('set-cookie')).toContain('Max-Age=0')
+  })
+
+  it('恢复会话遇到限流时保留 Cookie，重试成功后保留未轮换的刷新令牌与权限', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ c: 429 }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({
+        c: 0,
+        d: { access_token: 'at-2', token_type: 'Bearer', expires_in: 3600 },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens({
+      access_token: 'at-1',
+      refresh_token: 'rt-1',
+      token_type: 'Bearer',
+      expires_in: -1,
+      scope: 'read profile read:economy read:me',
+    }, authEnv.AUTH_SESSION_KEY)
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+
+    const unavailable = await worker.fetch(sessionRequest(token), authEnv)
+    expect(unavailable.status).toBe(502)
+    expect(unavailable.headers.get('set-cookie')).toBeNull()
+
+    const recovered = await worker.fetch(sessionRequest(token), authEnv)
+    expect(recovered.status).toBe(200)
+    expect(await recovered.json()).toMatchObject({ scope: 'read profile read:economy read:me' })
+    const rotatedToken = readSessionToken(recovered.headers.get('set-cookie')) ?? ''
+    const session = await verifySessionData(rotatedToken, authEnv.AUTH_SESSION_KEY)
+    expect(await openTokens(session?.tokens ?? '', authEnv.AUTH_SESSION_KEY)).toMatchObject({
+      access_token: 'at-2',
+      refresh_token: 'rt-1',
+    })
+    expect((await worker.fetch(sessionRequest(rotatedToken), authEnv)).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 

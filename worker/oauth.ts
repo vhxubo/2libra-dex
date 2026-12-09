@@ -79,18 +79,25 @@ export async function refreshTokens(
   } catch {
     throw new OAuthUnavailableError('无法连接 2libra 授权服务')
   }
-  if (!response.ok) {
-    // /api/oauth/token 的 c 即 HTTP 状态：4xx 是授权链失效（如 401），必须让调用方重新授权；
-    // 5xx 与网络错误只是暂时不可用，保留会话等待重试。
-    if (response.status >= 400 && response.status < 500) {
-      const failure = (await response.json().catch(() => null)) as ApiEnvelope<unknown> | null
-      throw new OAuthError(failure?.m ?? `刷新令牌失败（HTTP ${response.status}）`)
-    }
+  const envelope = (await response.json().catch(() => null)) as ApiEnvelope<TokenData> | null
+  if (response.status === 408 || response.status === 429 || response.status >= 500) {
     throw new OAuthUnavailableError('2libra 授权服务异常')
   }
-  const envelope = (await response.json().catch(() => null)) as ApiEnvelope<TokenData> | null
-  if (envelope === null || envelope.c !== 0 || envelope.d?.access_token === undefined) {
+  if (!response.ok || (typeof envelope?.c === 'number' && envelope.c !== 0)) {
+    if (envelope?.c === 408 || envelope?.c === 429 || (envelope?.c ?? 0) >= 500) {
+      throw new OAuthUnavailableError('2libra 授权服务异常')
+    }
     throw new OAuthError(envelope?.m ?? '刷新令牌失败，请重新登录')
+  }
+  if (
+    envelope?.c !== 0 ||
+    typeof envelope.d?.access_token !== 'string' ||
+    envelope.d.access_token === '' ||
+    typeof envelope.d.token_type !== 'string' ||
+    !Number.isFinite(envelope.d.expires_in) ||
+    envelope.d.expires_in <= 0
+  ) {
+    throw new OAuthUnavailableError('2libra 授权服务响应异常')
   }
   return envelope.d
 }

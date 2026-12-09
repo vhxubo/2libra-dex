@@ -440,12 +440,124 @@ describe('GET /sponsor-wall/image/<username>.svg', () => {
     expect(body).toContain('data:image/png;base64,')
   })
 
+  it('任一图床请求还没返回时就开始请求另一张图', async () => {
+    const kv = memoryKv()
+    kv.store.set('wall:latest:v1:vhxubo', JSON.stringify({ url: IMAGE_URL, darkUrl: DARK_IMAGE_URL }))
+    let unblock = () => {}
+    const gate = new Promise<void>((resolve) => { unblock = resolve })
+    const bytes = Uint8Array.from(atob(PNG_BASE64_SIZED), (char) => char.charCodeAt(0))
+    const fetchImage = vi.fn(async (_url: string, _init: RequestInit) => {
+      await gate
+      return new Response(bytes)
+    })
+    vi.stubGlobal('fetch', fetchImage)
+    const response = worker.fetch(
+      new Request('https://example.com/sponsor-wall/image/vhxubo.svg'),
+      { ...baseEnv, SPONSOR_WALL_KV: kv },
+    )
+    try {
+      await vi.waitFor(() => {
+        expect(fetchImage.mock.calls.map(([url]) => url)).toEqual([IMAGE_URL, DARK_IMAGE_URL])
+      })
+    } finally {
+      unblock()
+      await response
+    }
+    expect((await response).status).toBe(200)
+  })
+
+  it('按版本隔离边缘缓存，HEAD 命中时只返回响应头', async () => {
+    const kv = memoryKv()
+    const updatedAt = '2026-12-09 12:00'
+    const putLatest = (url: string) => kv.store.set(
+      'wall:latest:v1:vhxubo', JSON.stringify({ url, darkUrl: DARK_IMAGE_URL, updatedAt }),
+    )
+    putLatest(IMAGE_URL)
+    const store = new Map<string, Response>()
+    const put = vi.fn(async (key: Request, response: Response) => {
+      store.set(key.url, response)
+    })
+    vi.stubGlobal('caches', { default: {
+      match: async (key: Request) => store.get(key.url)?.clone(),
+      put,
+    } })
+    const pending: Promise<unknown>[] = []
+    const context = { waitUntil: (task: Promise<unknown>) => pending.push(task) }
+    const bytes = Uint8Array.from(atob(PNG_BASE64_SIZED), (char) => char.charCodeAt(0))
+    const fetchImage = vi.fn(async () => new Response(bytes, { headers: { 'Content-Type': 'image/png' } }))
+    vi.stubGlobal('fetch', fetchImage)
+    const request = (query = '', method = 'GET') => worker.fetch(
+      new Request(`https://example.com/sponsor-wall/image/vhxubo.svg${query}`, { method }),
+      { ...baseEnv, SPONSOR_WALL_KV: kv },
+      context,
+    )
+
+    const first = await request()
+    const svg = await first.text()
+    await Promise.all(pending)
+    expect(put.mock.calls[0]?.[1].headers.get('Cache-Control')).toBe('public, max-age=86400')
+    expect(first.headers.get('Cache-Control')).toBe('public, max-age=60')
+    expect(await (await request('?ignored=1')).text()).toBe(svg)
+    const head = await request('', 'HEAD')
+    expect(head.body).toBeNull()
+    expect(head.headers.get('Content-Type')).toBe('image/svg+xml; charset=utf-8')
+    expect(head.headers.get('Cache-Control')).toBe('public, max-age=60')
+    expect(fetchImage).toHaveBeenCalledTimes(2)
+    expect(put).toHaveBeenCalledTimes(1)
+
+    expect((await request('?theme=dark')).headers.get('Content-Type')).toBe('image/png')
+    await Promise.all(pending)
+    expect((await request('?theme=dark')).headers.get('Content-Type')).toBe('image/png')
+    expect(fetchImage).toHaveBeenCalledTimes(3)
+
+    const newUrl = 'https://pic.mxpy.cn/i/2026/12/09/new.png'
+    putLatest(newUrl)
+    expect((await request()).status).toBe(200)
+    expect(fetchImage).toHaveBeenCalledTimes(5)
+    expect(fetchImage).toHaveBeenCalledWith(newUrl, expect.anything())
+    await Promise.all(pending)
+
+    putLatest(`${newUrl}?failed`)
+    fetchImage.mockResolvedValueOnce(new Response(null, { status: 503 }))
+    const failed = await request('?theme=light')
+    expect(failed.status).toBe(502)
+    expect(failed.headers.get('Cache-Control')).toBe('no-store')
+    expect(put).toHaveBeenCalledTimes(3)
+    expect((await request('?theme=light')).status).toBe(200)
+    await Promise.all(pending)
+    expect(put).toHaveBeenCalledTimes(4)
+  })
+
   it('没有映射时 404', async () => {
     const res = await worker.fetch(
       new Request('https://example.com/sponsor-wall/image/nobody.svg'),
       { ...baseEnv, SPONSOR_WALL_KV: memoryKv() },
     )
     expect(res.status).toBe(404)
+  })
+
+  it.each([
+    { theme: 'light', darkUrl: DARK_IMAGE_URL, expectedUrl: IMAGE_URL },
+    { theme: 'dark', darkUrl: DARK_IMAGE_URL, expectedUrl: DARK_IMAGE_URL },
+    { theme: 'dark', darkUrl: null, expectedUrl: IMAGE_URL },
+  ])('按显式主题代理单张 PNG ($theme, $darkUrl)', async ({ theme, darkUrl, expectedUrl }) => {
+    const kv = memoryKv()
+    kv.store.set(
+      'wall:latest:v1:vhxubo',
+      JSON.stringify({ url: IMAGE_URL, darkUrl, updatedAt: '2026-12-09 12:00', sponsors: 3 }),
+    )
+    const fetchImage = vi.fn(async () => new Response('png', {
+      headers: { 'Content-Type': 'image/png' },
+    }))
+    vi.stubGlobal('fetch', fetchImage)
+    const res = await worker.fetch(
+      new Request(`https://example.com/sponsor-wall/image/vhxubo.svg?theme=${theme}`),
+      { ...baseEnv, SPONSOR_WALL_KV: kv },
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(await res.text()).toBe('png')
+    expect(fetchImage).toHaveBeenCalledExactlyOnceWith(expectedUrl, expect.anything())
   })
 
   it('路径非法时 404', async () => {

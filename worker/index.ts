@@ -60,7 +60,7 @@ function expiredSessionResponse(message: string): Response {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname.startsWith(AUTH_PATH_PREFIX)) {
       return handleAuthRequest(request, env)
@@ -71,7 +71,7 @@ export default {
     }
     // 稳定地址走自己的域名，按用户名代理最新一张图（必须在静态资产之前拦下）
     if (url.pathname.startsWith(SPONSOR_WALL_IMAGE_PREFIX)) {
-      return handleSponsorWallImage(request, env)
+      return handleSponsorWallImage(request, env, context)
     }
     if (url.pathname === '/api/badge-icon') {
       return handleBadgeIconRequest(url)
@@ -200,7 +200,19 @@ async function handleExchange(request: Request, env: Env): Promise<Response> {
     return Response.json({ message: '登录失败，请稍后重试' }, { status: 500 })
   }
   const token = await createSessionToken(user, env.AUTH_SESSION_KEY, sealedTokens)
-  return Response.json({ user }, { headers: { 'Set-Cookie': sessionCookie(token) } })
+  return Response.json({ user }, {
+    headers: { 'Set-Cookie': sessionCookie(token), 'Cache-Control': 'no-store' },
+  })
+}
+
+function sessionReauthorizationResponse(message: string, scope?: string): Response {
+  return Response.json(
+    { user: null, code: 'reauthorization_required', message, scope },
+    {
+      status: 401,
+      headers: { 'Set-Cookie': clearedSessionCookie(), 'Cache-Control': 'no-store' },
+    },
+  )
 }
 
 /**
@@ -210,43 +222,35 @@ async function handleExchange(request: Request, env: Env): Promise<Response> {
  */
 async function handleSession(request: Request, env: Env): Promise<Response> {
   const secret = env.AUTH_SESSION_KEY
+  const headers: Record<string, string> = { 'Cache-Control': 'no-store' }
   if (secret === undefined) {
-    return Response.json({ user: null }, { status: 503 })
+    return Response.json({ user: null, code: 'auth_not_configured' }, { status: 503, headers })
   }
   const token = readSessionToken(request.headers.get('cookie'))
-  const session = token === null ? null : await verifySessionData(token, secret)
-  if (session === null) {
-    return Response.json(
-      { user: null },
-      {
-        status: 401,
-        headers: { 'Set-Cookie': clearedSessionCookie(), 'Cache-Control': 'no-store' },
-      },
+  if (token === null) {
+    return Response.json({ user: null }, { status: 401, headers })
+  }
+  const session = await verifySessionData(token, secret)
+  if (session?.tokens === undefined) return sessionReauthorizationResponse('会话已失效，请重新授权')
+  let tokens = await openTokens(session.tokens, secret)
+  if (tokens === null) return sessionReauthorizationResponse('会话授权信息已失效，请重新授权')
+  if (isAccessTokenExpired(tokens)) {
+    const refreshed = await refreshSessionTokens(
+      session.user,
+      secret,
+      tokens,
+      parseOAuthClientConfig(env),
     )
-  }
-  const headers: Record<string, string> = { 'Cache-Control': 'no-store' }
-  // 旧会话（无令牌快照）保留登录浏览能力，个人数据接口会明确要求重新授权
-  if (session.tokens !== undefined) {
-    const tokens = await openTokens(session.tokens, secret)
-    if (tokens === null) {
-      return expiredSessionResponse('会话授权信息已失效，请重新登录')
+    if (refreshed.kind === 'unauthorized') {
+      return sessionReauthorizationResponse(refreshed.message, tokens.scope)
     }
-    if (isAccessTokenExpired(tokens)) {
-      const refreshed = await refreshSessionTokens(
-        session.user,
-        secret,
-        tokens,
-        parseOAuthClientConfig(env),
-      )
-      if (refreshed.kind === 'ok') {
-        headers['Set-Cookie'] = refreshed.cookie
-      } else if (refreshed.kind === 'unauthorized') {
-        return expiredSessionResponse(refreshed.message)
-      }
-      // 上游暂时不可用：保留会话，等个人数据接口再重试
+    if (refreshed.kind === 'unavailable') {
+      return Response.json({ message: '2libra 授权服务暂时不可用，请稍后重试' }, { status: 502, headers })
     }
+    tokens = refreshed.tokens
+    headers['Set-Cookie'] = refreshed.cookie
   }
-  return Response.json({ user: session.user }, { headers })
+  return Response.json({ user: session.user, scope: tokens.scope }, { headers })
 }
 
 /** 会话用户在 2libra 已获得的徽章 id 列表；由 Worker 代理抓取，绕开浏览器跨域限制。 */

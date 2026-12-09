@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Avatar } from '@/components/Avatar'
-import { ExternalLink, LogOut } from 'lucide-react'
+import { ExternalLink, LogOut, RotateCw } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,9 +11,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '../AuthContext'
 
-/** 导航栏用户菜单：头像 + 用户名（小屏仅头像），含 2libra 主页外链与退出登录。 */
+/** 导航栏用户菜单：头像、2libra 主页、重新授权和退出登录。 */
 export function UserMenu() {
-  const { user, logout } = useAuth()
+  const { user, login, loginAvailable, logout } = useAuth()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState(false)
 
   if (user === null) return null
 
@@ -47,6 +50,22 @@ export function UserMenu() {
           </a>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={!loginAvailable || pending}
+          onSelect={(event) => {
+            event.preventDefault()
+            setPending(true)
+            setError(false)
+            void login().catch(() => {
+              setPending(false)
+              setError(true)
+            })
+          }}
+        >
+          <RotateCw aria-hidden />
+          {pending ? '正在打开授权页…' : '重新授权'}
+        </DropdownMenuItem>
+        {error && <DropdownMenuLabel role="status">暂时无法发起授权，请重试</DropdownMenuLabel>}
         <DropdownMenuItem onSelect={() => void logout()}>
           <LogOut aria-hidden />
           退出登录

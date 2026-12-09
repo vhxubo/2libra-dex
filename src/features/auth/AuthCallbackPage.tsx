@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,9 @@ import { useAuth } from './AuthContext'
 import { consumeOAuthReturnTo, consumeOAuthState, consumeOAuthVerifier, parseCallbackParams } from './oauth'
 import type { OAuthUser } from './types'
 
-type CallbackUiState = { kind: 'working' } | { kind: 'error'; message: string }
+type CallbackUiState =
+  | { kind: 'working' }
+  | { kind: 'error'; message: string; retrySession?: boolean }
 
 /** OAuth 授权回跳处理页：校验 state、交换会话后跳回图鉴。 */
 export default function AuthCallbackPage() {
@@ -16,6 +18,17 @@ export default function AuthCallbackPage() {
   const [ui, setUi] = useState<CallbackUiState>({ kind: 'working' })
   // 授权码单次使用，整段流程必须只跑一次（含开发态 StrictMode 双执行）
   const startedRef = useRef(false)
+
+  const finishLogin = useCallback(async () => {
+    const result = await refresh()
+    if (result === 'authenticated') {
+      navigate(consumeOAuthReturnTo() ?? '/badges', { replace: true })
+    } else if (result === 'unavailable') {
+      setUi({ kind: 'error', message: '暂时无法确认登录状态，请重试', retrySession: true })
+    } else {
+      setUi({ kind: 'error', message: '浏览器未能恢复登录会话，请重新授权' })
+    }
+  }, [navigate, refresh])
 
   useEffect(() => {
     if (startedRef.current) return
@@ -57,13 +70,12 @@ export default function AuthCallbackPage() {
           setUi({ kind: 'error', message: data?.message ?? '登录失败，请重试' })
           return
         }
-        await refresh()
-        navigate(consumeOAuthReturnTo() ?? '/badges', { replace: true })
+        await finishLogin()
       } catch {
         setUi({ kind: 'error', message: '网络异常，登录失败，请重试' })
       }
     })()
-  }, [searchParams, navigate, refresh])
+  }, [searchParams, finishLogin])
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 py-16 text-center">
@@ -78,14 +90,18 @@ export default function AuthCallbackPage() {
           <h1 className="text-base font-semibold">登录未完成</h1>
           <p className="text-sm text-muted-foreground">{ui.message}</p>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => navigate('/badges')}>
+            <Button variant="outline" size="sm" onClick={() => navigate('/badges', { replace: true })}>
               返回图鉴
             </Button>
             <Button
               size="sm"
-              onClick={() => void login().catch(() => setUi({ kind: 'error', message: '登录暂未开放，请稍后再试' }))}
+              onClick={() => {
+                setUi({ kind: 'working' })
+                if (ui.retrySession) void finishLogin()
+                else void login().catch(() => setUi({ kind: 'error', message: '暂时无法发起授权，请重试' }))
+              }}
             >
-              重新登录
+              {ui.retrySession ? '重试会话' : '重新授权'}
             </Button>
           </div>
         </>
