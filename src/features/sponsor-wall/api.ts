@@ -1,6 +1,7 @@
 /** 赞助墙接口调用：生成只读上游，图片由服务端渲染；上传由 Worker 转存图床。 */
 import type {
   PublishPayload,
+  SavedWall,
   SponsorWallFeatureConfig,
   WallPreview,
   WallPublish,
@@ -38,6 +39,14 @@ export async function fetchFeatureConfig(): Promise<SponsorWallFeatureConfig> {
   const response = await fetch('/api/sponsor-wall/config')
   if (!response.ok) throw await readError(response)
   return (await response.json()) as SponsorWallFeatureConfig
+}
+
+/** 已发布的那张墙：有就直接展示，不必每次进来都重新生成。 */
+export async function fetchMyWall(): Promise<SavedWall | null> {
+  const response = await fetch('/api/sponsor-wall/mine', { cache: 'no-store' })
+  if (!response.ok) throw await readError(response)
+  const body = (await response.json()) as { wall?: SavedWall | null }
+  return body.wall !== undefined && typeof body.wall?.url === 'string' ? body.wall : null
 }
 
 /** 生成：扫流水 + 内联头像 + 渲染，人多时会慢几十秒。 */

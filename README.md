@@ -127,7 +127,7 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 把「谁打赏过我」渲染成一张可嵌进 README / 博客的图。逻辑迁移自 [2libra-sponsor-wall](https://github.com/vhxubo/2libra-sponsor-wall),渲染全部在 Worker 内完成。
 
-页面只有一个「生成」按钮:宽度固定 800、人数固定取前 60 位、图片左下角固定写赞助墙的线上完整路径、右下角固定写生成时间。生成完成后可以下载 2 倍 PNG / 矢量 SVG,也可以「上传成固定链接」。
+登录后页面先按当前用户名查 KV:已经有自己发布过的墙就直接展示这张图和固定链接,按钮显示「重新生成」;没有才显示「生成赞助墙」的空态。宽度固定 800、人数固定取前 60 位,图片左下角固定写赞助墙的线上完整路径、右下角固定写生成时间。新生成的图先出预览并保留旧链接(会提示上传后切换),可以下载 2 倍 PNG / 矢量 SVG,也可以「上传成固定链接」;重新上传后固定链接会自动指向新图。
 
 上传成功后，图片下方提供固定图片地址、可贴到 GitHub README 的嵌入代码，以及居中的 HTML 片段。嵌入代码通过 `<picture>` 按页面主题选择 `?theme=light` 或 `?theme=dark`，浅色和深色原图也可分别打开。
 
@@ -193,11 +193,12 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
+| `GET` | `/api/sponsor-wall/mine` | 需登录,返回 `{ wall: null }` 或 `{ wall: { url, thumb, darkUrl, updatedAt, sponsors, stableUrl, stablePath } }`;只按当前会话用户名查 KV,不重新生成 |
 | `POST` | `/api/sponsor-wall/generate` | 无需请求体,返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
 | `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),返回图床直链、深色直链(如有)与稳定地址 |
 | `GET` | `/sponsor-wall/image/<用户名>.svg` | 有深浅两张图时返回主题自适应 SVG。带 `?theme=light` 或 `?theme=dark` 时直接返回对应 PNG。旧记录只有一张图时返回该 PNG，没映射时返回 404。 |
 
-生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:me`(通知列表);没配图床密钥时 `publish` 回 503,页面只留下载。
+查询自己的墙、生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:me`(通知列表);没配图床密钥时 `publish` 回 503,页面只留下载。
 
 上传要求带上生成时签发的 `ticket`(HMAC,10 分钟有效,含用户名/时间/人数)。PNG 是浏览器栅格化的,Worker 看不到像素,只能靠这张凭据确认「这个人刚真的生成过一次」,并把上传记到正确的用户名下;凭据与登录账号不一致会被拒绝。
 
@@ -308,7 +309,7 @@ src/
     components/KindPieChart.tsx # 去向构成环形饼图(Recharts)与图例
     *.test.ts(x)         # 单元测试与交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
-  features/sponsor-wall/ # 赞助墙页(登录后一个按钮生成 → 下载或上传成固定链接)
+  features/sponsor-wall/ # 赞助墙页(登录后先展示已有墙，可重新生成 → 下载或上传成固定链接)
     api.ts types.ts      # 接口调用与数据形状
     download.ts          # SVG → 2 倍 PNG(浏览器 canvas 导出)与 SVG 下载
     SponsorWallPage.tsx  # 页面:生成、预览、下载、上传与稳定链接
@@ -323,7 +324,7 @@ src/
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
 | `/interactions` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情;旧路径 `/tips` 重定向至此) |
-| `/sponsor-wall` | 赞助墙(登录后一键生成,可下载或上传成固定链接) |
+| `/sponsor-wall` | 赞助墙(登录后展示已有墙，可重新生成、下载或上传) |
 | `/gif-maker` | GIF 工具 |
 | `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
 | `/auth/callback` | OAuth 授权回跳处理(无界面内容,完成后跳回图鉴) |

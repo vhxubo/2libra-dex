@@ -2,6 +2,7 @@
  * 赞助墙接口：`/api/sponsor-wall/*`，外加按用户名取图的稳定地址。
  *
  * - GET  /config              功能是否可用、是否支持上传（固定尺寸也一并回传）
+ * - GET  /mine                当前登录用户已发布的那张墙，页面据此默认展示
  * - POST /generate            扫流水 → 内联头像 → 渲染 SVG，只回给前端
  * - POST /publish             前端把 SVG 栅格化成浅/深两张 PNG 后提交，Worker 转存图床并记录映射
  * - GET  /sponsor-wall/image/<username>.svg
@@ -90,6 +91,7 @@ export async function handleSponsorWallRequest(
   if (secret === undefined) return json({ message: '登录功能尚未配置' }, { status: 503 })
   const config = parseSponsorWallConfig(env)
 
+  if (route === 'GET /api/sponsor-wall/mine') return handleMine(request, env, secret)
   if (route === 'POST /api/sponsor-wall/generate') {
     return handleGenerate(request, env, secret)
   }
@@ -112,6 +114,44 @@ function handleConfig(env: SponsorWallRouteEnv): Response {
     maxSponsors: WALL_MAX_SPONSORS,
     pageUrl: WALL_PAGE_URL,
   })
+}
+
+/**
+ * 页面加载时取「我自己那张」：KV 里按当前登录用户名存的最新一次上传。
+ * 不重新扫流水、不碰图床，没记录就回 null，让页面保持空态。
+ */
+async function handleMine(
+  request: Request,
+  env: SponsorWallRouteEnv,
+  secret: string,
+): Promise<Response> {
+  let context: SessionTokenContext
+  try {
+    context = await openSessionAccessToken(request, secret, parseOAuthClientConfig(env))
+  } catch (error) {
+    if (error instanceof SessionAuthError) return sessionErrorResponse(error, null)
+    return json({ message: '会话校验失败' }, { status: 500 })
+  }
+
+  const headers =
+    context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
+  const latest = await readLatest(env.SPONSOR_WALL_KV, context.user.username)
+  if (latest === null) return json({ wall: null }, { headers })
+
+  return json(
+    {
+      wall: {
+        url: latest.url,
+        thumb: latest.thumb,
+        darkUrl: latest.darkUrl,
+        updatedAt: latest.updatedAt,
+        sponsors: latest.sponsors,
+        stableUrl: env.SPONSOR_WALL_KV === undefined ? null : stableImageUrl(context.user.username),
+        stablePath: env.SPONSOR_WALL_KV === undefined ? null : stableImagePath(context.user.username),
+      },
+    },
+    { headers },
+  )
 }
 
 async function handleGenerate(

@@ -52,6 +52,13 @@ export interface WallPublish {
   stablePath: string | null
   /** 深色 PNG 的图床直链；旧客户端上传时没有。 */
   darkUrl?: string
+  /** 图上的人数；从「自己的旧墙」读回来时一定有。 */
+  sponsors?: number
+}
+
+/** 服务端记录里已有的那张墙，比本次上传结果多带上人数。 */
+export interface SavedWall extends WallPublish {
+  sponsors: number
 }
 
 export interface PublishPayload {

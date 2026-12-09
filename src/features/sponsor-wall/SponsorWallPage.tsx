@@ -18,9 +18,14 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
 import { copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
-import { fetchFeatureConfig, generateWall, publishWall, WallApiError } from './api'
+import { fetchFeatureConfig, fetchMyWall, generateWall, publishWall, WallApiError } from './api'
 import { saveBlob, saveSvg, svgToPngBlob } from './download'
-import type { SponsorWallFeatureConfig, WallPreview, WallPublish } from './types'
+import type {
+  SavedWall,
+  SponsorWallFeatureConfig,
+  WallPreview,
+  WallPublish,
+} from './types'
 
 /** PNG 导出倍率：800 → 1600px 宽，贴公众号 / 知乎也够清楚。 */
 const PNG_SCALE = 2
@@ -90,7 +95,12 @@ export default function SponsorWallPage() {
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [needsAuthorization, setNeedsAuthorization] = useState(false)
   const [wall, setWall] = useState<WallPreview | null>(null)
+  /** 服务端记录里已有的那张；页面加载就拿来展示。 */
+  const [saved, setSaved] = useState<SavedWall | null>(null)
+  /** 本次会话刚上传的结果，优先于旧记录展示。 */
   const [published, setPublished] = useState<WallPublish | null>(null)
+  /** 当前预览是否已经上传过；重新生成后旧链接暂时还有效，要提示用户更新。 */
+  const [uploadedCurrent, setUploadedCurrent] = useState(true)
   const [previewReady, setPreviewReady] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const [downloading, setDownloading] = useState(false)
@@ -117,6 +127,25 @@ export default function SponsorWallPage() {
     }
   }, [])
 
+  // 登录后先把服务端记录的旧墙拉回来；没有再走空态，不必每次重新生成
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    let cancelled = false
+    void fetchMyWall()
+      .then((next) => {
+        if (cancelled) return
+        setSaved(next)
+        setPublished(null)
+        setWall(null)
+        setUploadedCurrent(true)
+        setPreviewReady(false)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [status, user?.username])
+
   // 手机上新结果在按钮下方，生成完直接带过去
   useEffect(() => {
     if (wall === null || window.innerWidth >= 1024) return
@@ -141,9 +170,10 @@ export default function SponsorWallPage() {
     setError(null)
     setErrorDetail(null)
     setNeedsAuthorization(false)
-    setPublished(null)
     setDownloadError(null)
     setPreviewReady(false)
+    // 旧链接先留着，等新图上传后才切换
+    setUploadedCurrent(false)
     try {
       setWall(await generateWall())
     } catch (cause) {
@@ -177,7 +207,9 @@ export default function SponsorWallPage() {
         blobToBase64(lightPng),
         blobToBase64(darkPng),
       ])
-      setPublished(await publishWall({ image, darkImage, ticket: wall.ticket }))
+      const result = await publishWall({ image, darkImage, ticket: wall.ticket })
+      setPublished({ ...result, sponsors: wall.sponsors })
+      setUploadedCurrent(true)
     } catch (cause) {
       if (cause instanceof WallApiError) {
         setError(cause.message)
@@ -284,11 +316,94 @@ export default function SponsorWallPage() {
 
   const busy = phase !== 'idle'
   const actionsReady = previewReady && !busy
-  const link = published === null ? null : (published.stableUrl ?? published.url)
-  const hasStableLink = published?.stableUrl != null
+  // 本次上传优先；还没上传过就用服务端记录里已有的那张
+  const activePublish = published ?? saved
+  const link = activePublish === null ? null : (activePublish.stableUrl ?? activePublish.url)
+  const hasStableLink = activePublish?.stableUrl != null
+  const linkIsStale = wall !== null && activePublish !== null && !uploadedCurrent
   const embed = link === null ? '' : imageMarkup(link, feature.width, hasStableLink)
   const markdown = link !== null && !hasStableLink ? markdownImage(link) : embed
   const html = `<p align="center">\n  ${embed.replaceAll('\n', '\n  ')}\n</p>`
+
+  const linkSection =
+    link === null ? (
+      !feature.uploadEnabled && (
+        <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+          服务端还没有配置图床密钥，可先下载图片自行托管。
+        </p>
+      )
+    ) : (
+      <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">图片地址</h3>
+            <CopyButton value={link} label="复制链接" />
+          </div>
+          <code className="block break-all rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px]">
+            {link}
+          </code>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">Markdown</h3>
+            <CopyButton value={markdown} label="复制 Markdown" />
+          </div>
+          <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
+            {markdown}
+          </pre>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">HTML（居中）</h3>
+            <CopyButton value={html} label="复制 HTML" />
+          </div>
+          <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
+            {html}
+          </pre>
+        </div>
+
+        {activePublish?.stableUrl === null && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-400">
+            没绑定 KV，稳定地址不可用；上面这条是图床直链，重新生成后需要换链接。
+          </p>
+        )}
+        {activePublish !== null && activePublish.stableUrl !== null && (
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px]">
+              图床直链 {activePublish.url}
+            </code>
+            <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
+              <a href={activePublish.url} target="_blank" rel="noreferrer noopener">
+                <ExternalLink aria-hidden />
+                查看浅色原图
+              </a>
+            </Button>
+            {activePublish.darkUrl && (
+              <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
+                <a href={activePublish.darkUrl} target="_blank" rel="noreferrer noopener">
+                  <ExternalLink aria-hidden />
+                  查看深色原图
+                </a>
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+
+  const statsLine =
+    wall !== null ? (
+      <p className="text-[11px] text-muted-foreground">
+        {formatCoins(wall.sponsors)} 位支持者 · 更新于 {wall.updatedAt} · 左下角 {wall.footerUrl}
+      </p>
+    ) : activePublish !== null ? (
+      <p className="text-[11px] text-muted-foreground">
+        {formatCoins(activePublish.sponsors ?? 0)} 位支持者 · 更新于 {activePublish.updatedAt} ·
+        左下角 {feature.pageUrl}
+      </p>
+    ) : null
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
@@ -313,7 +428,11 @@ export default function SponsorWallPage() {
             ) : (
               <RefreshCw aria-hidden />
             )}
-            {phase === 'generating' ? '正在生成…' : wall === null ? '生成赞助墙' : '重新生成'}
+            {phase === 'generating'
+              ? '正在生成…'
+              : activePublish === null
+                ? '生成赞助墙'
+                : '重新生成'}
           </Button>
         </header>
 
@@ -345,24 +464,38 @@ export default function SponsorWallPage() {
           )}
 
           {wall === null ? (
-            <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
-              {phase === 'generating' ? (
-                <>
-                  <Loader2
-                    className="mx-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
-                    aria-hidden
+            activePublish === null ? (
+              <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
+                {phase === 'generating' ? (
+                  <>
+                    <Loader2
+                      className="mx-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
+                      aria-hidden
+                    />
+                    <p role="status" className="mt-3 text-sm font-medium">
+                      正在读取打赏记录并加载头像…
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
+                    <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div ref={resultRef} className="space-y-4">
+                <div className="overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
+                  <img
+                    src={link ?? undefined}
+                    alt="已发布的赞助墙"
+                    className="mx-auto block h-auto w-full max-w-full rounded-lg"
                   />
-                  <p role="status" className="mt-3 text-sm font-medium">
-                    正在读取打赏记录并加载头像…
-                  </p>
-                </>
-              ) : (
-                <>
-                  <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
-                  <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
-                </>
-              )}
-            </div>
+                </div>
+                {linkSection}
+                {statsLine}
+              </div>
+            )
           ) : (
             <div ref={resultRef} className="space-y-4">
               <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
@@ -390,77 +523,13 @@ export default function SponsorWallPage() {
                 )}
               </div>
 
-              {link === null ? (
-                !feature.uploadEnabled && (
-                  <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                    服务端还没有配置图床密钥，可先下载图片自行托管。
-                  </p>
-                )
-              ) : (
-                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-medium text-muted-foreground">图片地址</h3>
-                      <CopyButton value={link} label="复制链接" />
-                    </div>
-                    <code className="block break-all rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px]">
-                      {link}
-                    </code>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-medium text-muted-foreground">Markdown</h3>
-                      <CopyButton value={markdown} label="复制 Markdown" />
-                    </div>
-                    <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
-                      {markdown}
-                    </pre>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-medium text-muted-foreground">HTML（居中）</h3>
-                      <CopyButton value={html} label="复制 HTML" />
-                    </div>
-                    <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed">
-                      {html}
-                    </pre>
-                  </div>
-
-                  {published?.stableUrl === null && (
-                    <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                      没绑定 KV，稳定地址不可用；上面这条是图床直链，重新生成后需要换链接。
-                    </p>
-                  )}
-                  {published !== null && published.stableUrl !== null && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px]">
-                        图床直链 {published.url}
-                      </code>
-                      <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
-                        <a href={published.url} target="_blank" rel="noreferrer noopener">
-                          <ExternalLink aria-hidden />
-                          查看浅色原图
-                        </a>
-                      </Button>
-                      {published.darkUrl && (
-                        <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg">
-                          <a href={published.darkUrl} target="_blank" rel="noreferrer noopener">
-                            <ExternalLink aria-hidden />
-                            查看深色原图
-                          </a>
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
+              {linkIsStale && (
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                  下方链接仍指向上一版；上传这张新图后会自动换成最新内容。
+                </p>
               )}
-
-              <p className="text-[11px] text-muted-foreground">
-                {formatCoins(wall.sponsors)} 位支持者 · 更新于 {wall.updatedAt} · 左下角{' '}
-                {wall.footerUrl}
-              </p>
+              {linkSection}
+              {statsLine}
 
               {wall.avatars.placeholder > 0 && (
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -498,8 +567,16 @@ export default function SponsorWallPage() {
                     type="button"
                     variant="outline"
                     className="gap-2"
-                    disabled={!actionsReady || published !== null || wall.ticket === ''}
-                    title={wall.ticket === '' ? '上传凭据签发失败，请重新生成' : '上传到图床'}
+                    disabled={
+                      !actionsReady || (published !== null && uploadedCurrent) || wall.ticket === ''
+                    }
+                    title={
+                      wall.ticket === ''
+                        ? '上传凭据签发失败，请重新生成'
+                        : activePublish === null
+                          ? '上传到图床'
+                          : '上传后固定链接会指向这张新图'
+                    }
                     onClick={() => void upload()}
                   >
                     {phase === 'uploading' ? (
@@ -509,9 +586,11 @@ export default function SponsorWallPage() {
                     )}
                     {phase === 'uploading'
                       ? '正在上传…'
-                      : published === null
-                        ? '上传成固定链接'
-                        : '已上传'}
+                      : published !== null && uploadedCurrent
+                        ? '已上传'
+                        : activePublish === null
+                          ? '上传成固定链接'
+                          : '上传更新链接'}
                   </Button>
                 )}
               </div>

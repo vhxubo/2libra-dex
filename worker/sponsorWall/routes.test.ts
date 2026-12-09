@@ -4,6 +4,7 @@ import worker from '../index'
 import { createSessionToken } from '../session'
 import { sealTokens } from '../tokens'
 import type { SponsorWallKV } from './config'
+import { latestKey } from './paths'
 import { signTicket } from './ticket'
 
 const SECRET = 'session-secret'
@@ -146,6 +147,68 @@ describe('GET /api/sponsor-wall/config', () => {
       { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token' },
     )
     expect(await res.json()).toMatchObject({ uploadEnabled: true })
+  })
+})
+
+describe('GET /api/sponsor-wall/mine', () => {
+  const mine = (cookie?: string): Request =>
+    new Request('https://example.com/api/sponsor-wall/mine', {
+      headers: cookie === undefined ? {} : { Cookie: cookie },
+    })
+
+  it('没登录时 401', async () => {
+    const res = await worker.fetch(mine(), baseEnv)
+    expect(res.status).toBe(401)
+  })
+
+  it('没有记录时返回 wall:null，页面继续走空态', async () => {
+    const res = await worker.fetch(mine(await sessionCookie()), baseEnv)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ wall: null })
+
+    const withKv = await worker.fetch(mine(await sessionCookie()), {
+      ...baseEnv,
+      SPONSOR_WALL_KV: memoryKv(),
+    })
+    expect(await withKv.json()).toEqual({ wall: null })
+  })
+
+  it('按当前用户名返回已发布的那张与稳定地址', async () => {
+    const kv = memoryKv()
+    kv.store.set(
+      latestKey('vhxubo'),
+      JSON.stringify({
+        url: IMAGE_URL,
+        thumb: 'https://pic.mxpy.cn/thumb.png',
+        deleteUrl: 'https://pic.mxpy.cn/del.php?hash=x',
+        darkUrl: DARK_IMAGE_URL,
+        darkThumb: null,
+        darkDeleteUrl: null,
+        updatedAt: '2026-12-09 12:00',
+        sponsors: 3,
+      }),
+    )
+    kv.store.set(
+      latestKey('someone-else'),
+      JSON.stringify({ url: 'https://example.com/other.png', updatedAt: '2026-12-09 13:00' }),
+    )
+
+    const res = await worker.fetch(mine(await sessionCookie()), {
+      ...baseEnv,
+      SPONSOR_WALL_KV: kv,
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      wall: {
+        url: IMAGE_URL,
+        thumb: 'https://pic.mxpy.cn/thumb.png',
+        darkUrl: DARK_IMAGE_URL,
+        updatedAt: '2026-12-09 12:00',
+        sponsors: 3,
+        stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
+        stablePath: '/sponsor-wall/image/vhxubo.svg',
+      },
+    })
   })
 })
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import SponsorWallPage from './SponsorWallPage'
-import type { SponsorWallFeatureConfig } from './types'
+import type { SavedWall, SponsorWallFeatureConfig } from './types'
 
 vi.mock('./download', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./download')>()
@@ -33,6 +33,7 @@ let feature: SponsorWallFeatureConfig = {
 }
 let publishBody: unknown = null
 let generateError: Response | null = null
+let savedWall: SavedWall | null = null
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240"><rect class="card"/></svg>'
@@ -74,6 +75,9 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
       Response.json({ user: sessionUser }, { status: sessionUser === null ? 401 : 200 }),
     )
   }
+  if (url.includes('/api/sponsor-wall/mine')) {
+    return Promise.resolve(Response.json({ wall: savedWall }))
+  }
   if (url.includes('/api/sponsor-wall/config')) {
     return Promise.resolve(Response.json(feature))
   }
@@ -93,6 +97,7 @@ beforeEach(() => {
   sessionUser = testUser
   publishBody = null
   generateError = null
+  savedWall = null
   feature = {
     enabled: true,
     uploadEnabled: true,
@@ -171,6 +176,41 @@ describe('SponsorWallPage', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(screen.getByText(/固定 800px 宽 · 按累计打赏取前 60 位/)).toBeInTheDocument()
+  })
+
+  it('已有自己的墙时默认展示图片与固定链接，并提供重新生成', async () => {
+    savedWall = { ...published, sponsors: 12 }
+    renderPage()
+
+    expect(await screen.findByAltText('已发布的赞助墙')).toHaveAttribute('src', published.stableUrl)
+    expect(screen.getByRole('button', { name: '重新生成' })).toBeInTheDocument()
+    expect(screen.getByText(published.stableUrl)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '图片地址' })).toBeInTheDocument()
+    expect(screen.getByText(/12 位支持者 · 更新于 2026-12-09 12:00/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /下载 PNG/ })).not.toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).includes('/api/sponsor-wall/mine')),
+    ).toBe(true)
+  })
+
+  it('重新生成时先保留旧链接，上传后换成新图', async () => {
+    savedWall = { ...published, sponsors: 12 }
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByAltText('已发布的赞助墙')
+
+    await user.click(screen.getByRole('button', { name: '重新生成' }))
+    const preview = await screen.findByAltText('赞助墙预览')
+    expect(screen.getByText(/下方链接仍指向上一版/)).toBeInTheDocument()
+    fireEvent.load(preview)
+
+    const uploadButton = screen.getByRole('button', { name: '上传更新链接' })
+    expect(uploadButton).toBeEnabled()
+    await user.click(uploadButton)
+
+    expect(await screen.findByRole('button', { name: '已上传' })).toBeDisabled()
+    expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
+    expect(publishBody).toMatchObject({ ticket: 'ticket-1' })
   })
 
   it('生成后可以下载，并展示左下角路径与更新时间', async () => {
