@@ -1,8 +1,8 @@
 /**
- * 生成编排：扫流水 → 补头像 → 渲染 SVG → 提交到 GitHub → 返回 CDN 地址。
+ * 生成编排：扫流水 → 补头像 → 渲染 SVG。
  *
- * 全部在 Worker 内完成，前端只传配置。这是「不允许前端上传图片」的落点：
- * 服务端没有接受图片的入口，仓库里出现的每个字节都是本函数渲染出来的。
+ * 渲染与上传是两步：默认只渲染，把 SVG 交给前端预览与下载；只有显式要求上传时
+ * 才会提交到 GitHub。图片始终由服务端渲染，前端没有「上传图片」的入口。
  */
 import type { SessionUser } from '../session'
 import { loadAvatars } from './avatars'
@@ -17,7 +17,7 @@ import {
 } from './render'
 import type { SponsorWallConfig, SponsorWallEnv } from './config'
 import { hydrateAvatars, scanSponsors } from './sponsors'
-import type { WallInput, WallResult } from './types'
+import type { WallInput, WallStats } from './types'
 
 const MIN_WIDTH = 480
 const MAX_WIDTH = 1200
@@ -46,7 +46,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export type WallInputResult = { ok: true; input: WallInput } | { ok: false; message: string }
 
 /** 校验前端提交的配置；域名是必填项，它决定仓库目录。 */
-export function parseWallInput(body: unknown, config: SponsorWallConfig): WallInputResult {
+export function parseWallInput(body: unknown, maxSponsorsLimit: number): WallInputResult {
   if (!isRecord(body)) return { ok: false, message: '请求内容格式非法' }
 
   const rawDomain = typeof body.domain === 'string' ? body.domain : ''
@@ -80,8 +80,8 @@ export function parseWallInput(body: unknown, config: SponsorWallConfig): WallIn
   }
 
   const rawMax = typeof body.maxSponsors === 'number' ? body.maxSponsors : Number(body.maxSponsors)
-  const requested = Number.isFinite(rawMax) ? Math.trunc(rawMax) : config.maxSponsors
-  const maxSponsors = Math.min(config.maxSponsors, Math.max(1, requested))
+  const requested = Number.isFinite(rawMax) ? Math.trunc(rawMax) : maxSponsorsLimit
+  const maxSponsors = Math.min(maxSponsorsLimit, Math.max(1, requested))
 
   return {
     ok: true,
@@ -95,31 +95,43 @@ export function parseWallInput(body: unknown, config: SponsorWallConfig): WallIn
   }
 }
 
-export interface GenerateWallOptions {
-  config: SponsorWallConfig
+/** 请求体里的 upload 开关：只接受布尔值，缺省为 false（默认不上传）。 */
+export function parseUploadFlag(body: unknown): boolean {
+  return isRecord(body) && body.upload === true
+}
+
+export interface BuildWallOptions {
   env: SponsorWallEnv
   user: SessionUser
   accessToken: string
   input: WallInput
+  /** 最多扫描的流水页数。 */
+  maxPages: number
   tiers?: WallTier[]
 }
 
-/**
- * 生成并上传；同名目录直接覆盖（依赖 GitHub contents API 的 sha 更新语义）。
- * 返回 CDN / raw / 网页三种地址，前端预览用 raw（缓存短），README 用 CDN。
- */
-export async function generateWall({
-  config,
+export interface BuiltWall {
+  domain: string
+  folder: string
+  svgPath: string
+  svg: string
+  /** 上传时写入仓库的元数据快照。 */
+  meta: string
+  sponsors: number
+  stats: WallStats
+  updatedAt: string
+}
+
+/** 只渲染，不碰 GitHub；SVG 直接回给前端展示与下载。 */
+export async function buildWall({
   env,
   user,
   accessToken,
   input,
+  maxPages,
   tiers = DEFAULT_TIERS,
-}: GenerateWallOptions): Promise<WallResult> {
-  const scanned = await scanSponsors(accessToken, {
-    self: user,
-    maxPages: config.maxPages,
-  })
+}: BuildWallOptions): Promise<BuiltWall> {
+  const scanned = await scanSponsors(accessToken, { self: user, maxPages })
   const kept = scanned.sponsors.slice(0, input.maxSponsors)
   const hydrated = await hydrateAvatars(kept, accessToken)
 
@@ -165,24 +177,42 @@ export async function generateWall({
     avatarHydration: hydrated,
     renderer: '2libra-dex/sponsor-wall',
   }
-  const files: WallFile[] = [
-    { path: paths.svg, content: svg },
-    { path: paths.meta, content: `${JSON.stringify(meta, null, 2)}\n` },
-  ]
-  const commit = await commitFiles(
-    config,
-    files,
-    `chore(sponsor-wall): update ${user.username}/${input.domain}`,
-  )
 
   return {
     domain: input.domain,
     folder: paths.folder,
     svgPath: paths.svg,
-    urls: wallUrls(config, paths.svg),
+    svg,
+    meta: `${JSON.stringify(meta, null, 2)}\n`,
     sponsors: kept.length,
     stats: scanned.stats,
     updatedAt,
-    commit,
   }
+}
+
+export interface UploadWallOptions {
+  config: SponsorWallConfig
+  user: SessionUser
+  built: BuiltWall
+}
+
+/**
+ * 把渲染结果提交到仓库；同名目录直接覆盖（依赖 contents API 的 sha 更新语义）。
+ * 返回 CDN / raw / 网页三种地址，README 用 CDN，页面预览用 raw。
+ */
+export async function uploadWall({
+  config,
+  user,
+  built,
+}: UploadWallOptions): Promise<{ commit: string | null; urls: ReturnType<typeof wallUrls> }> {
+  const files: WallFile[] = [
+    { path: built.svgPath, content: built.svg },
+    { path: `${built.folder}/meta.json`, content: built.meta },
+  ]
+  const commit = await commitFiles(
+    config,
+    files,
+    `chore(sponsor-wall): update ${user.username}/${built.domain}`,
+  )
+  return { commit, urls: wallUrls(config, built.svgPath) }
 }

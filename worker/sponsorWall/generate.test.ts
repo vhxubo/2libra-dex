@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SponsorWallConfig, SponsorWallEnv } from './config'
-import { formatWallTime, generateWall, parseWallInput } from './generate'
+import { buildWall, formatWallTime, parseUploadFlag, parseWallInput, uploadWall } from './generate'
 import type { SessionUser } from '../session'
 
 const config: SponsorWallConfig = {
@@ -19,6 +19,14 @@ const user: SessionUser = {
   user_number: '8567',
   avatar_url: null,
   level: 11,
+}
+
+const input = {
+  domain: 'blog.example.com',
+  title: '赞助墙',
+  github: 'https://github.com/vhxubo',
+  width: 800,
+  maxSponsors: 30,
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -99,12 +107,6 @@ function stubFetch() {
   return calls
 }
 
-/** 测试里解码 base64：Worker 侧没有 Buffer，用 atob + TextDecoder 保持一致。 */
-function decodeBase64(value: string): string {
-  const binary = atob(value)
-  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
-}
-
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -113,7 +115,7 @@ describe('parseWallInput', () => {
   const base = { domain: 'blog.example.com', title: '赞助墙', github: '', width: 800, maxSponsors: 30 }
 
   it('归一化域名并给出默认标题', () => {
-    const parsed = parseWallInput({ ...base, domain: 'https://www.Blog.Example.com/x' }, config)
+    const parsed = parseWallInput({ ...base, domain: 'https://www.Blog.Example.com/x' }, 60)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.input.domain).toBe('blog.example.com')
@@ -121,50 +123,54 @@ describe('parseWallInput', () => {
   })
 
   it('缺域名或域名非法时拒绝', () => {
-    expect(parseWallInput({ ...base, domain: '' }, config).ok).toBe(false)
-    expect(parseWallInput({ ...base, domain: '///' }, config).ok).toBe(false)
-    expect(parseWallInput(null, config).ok).toBe(false)
+    expect(parseWallInput({ ...base, domain: '' }, 60).ok).toBe(false)
+    expect(parseWallInput({ ...base, domain: '///' }, 60).ok).toBe(false)
+    expect(parseWallInput(null, 60).ok).toBe(false)
   })
 
   it('宽度越界、链接非法、标题过长都拒绝', () => {
-    expect(parseWallInput({ ...base, width: 200 }, config).ok).toBe(false)
-    expect(parseWallInput({ ...base, github: 'javascript:alert(1)' }, config).ok).toBe(false)
-    expect(parseWallInput({ ...base, title: 'x'.repeat(81) }, config).ok).toBe(false)
+    expect(parseWallInput({ ...base, width: 200 }, 60).ok).toBe(false)
+    expect(parseWallInput({ ...base, github: 'javascript:alert(1)' }, 60).ok).toBe(false)
+    expect(parseWallInput({ ...base, title: 'x'.repeat(81) }, 60).ok).toBe(false)
   })
 
   it('展示人数不超过服务端上限', () => {
-    const parsed = parseWallInput({ ...base, maxSponsors: 999 }, config)
+    const parsed = parseWallInput({ ...base, maxSponsors: 999 }, 40)
     expect(parsed.ok).toBe(true)
-    if (parsed.ok) expect(parsed.input.maxSponsors).toBe(config.maxSponsors)
+    if (parsed.ok) expect(parsed.input.maxSponsors).toBe(40)
   })
 })
 
-describe('generateWall', () => {
-  it('扫流水 → 内联头像 → 渲染 → 提交两个文件', async () => {
+describe('parseUploadFlag', () => {
+  it('只有显式 true 才算上传', () => {
+    expect(parseUploadFlag({ upload: true })).toBe(true)
+    expect(parseUploadFlag({ upload: 'true' })).toBe(false)
+    expect(parseUploadFlag({})).toBe(false)
+    expect(parseUploadFlag(null)).toBe(false)
+  })
+})
+
+describe('buildWall', () => {
+  it('扫流水 → 内联头像 → 渲染，且不请求 GitHub', async () => {
     const calls = stubFetch()
-    const result = await generateWall({
-      config,
+    const built = await buildWall({
       env: {} as SponsorWallEnv,
       user,
       accessToken: 'token',
-      input: {
-        domain: 'blog.example.com',
-        title: '赞助墙',
-        github: 'https://github.com/vhxubo',
-        width: 800,
-        maxSponsors: 30,
-      },
+      input,
+      maxPages: 40,
     })
 
     // 自己打赏自己的那笔被排除
-    expect(result.sponsors).toBe(2)
-    expect(result.stats.totalCoins).toBe(550)
-    expect(result.stats.skippedSelf).toBe(1)
-    expect(result.folder).toBe('sponsors/vhxubo/blog.example.com')
-    expect(result.urls.svg).toBe(
-      'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main/sponsors/vhxubo/blog.example.com/wall.svg',
-    )
-    expect(result.commit).toBe('commit-1')
+    expect(built.sponsors).toBe(2)
+    expect(built.stats.totalCoins).toBe(550)
+    expect(built.stats.skippedSelf).toBe(1)
+    expect(built.folder).toBe('sponsors/vhxubo/blog.example.com')
+    expect(built.svgPath).toBe('sponsors/vhxubo/blog.example.com/wall.svg')
+    expect(built.svg).toContain('>Alice<')
+    expect(built.svg).toContain('data:image/webp;base64,')
+    expect(built.svg).toContain('https://github.com/vhxubo')
+    expect(JSON.parse(built.meta)).toMatchObject({ domain: 'blog.example.com', sponsors: 2 })
 
     // 头像按主页当前值回查，并且走 2libra 的图片缩放（不再直接拉原图）
     expect(
@@ -173,24 +179,7 @@ describe('generateWall', () => {
       ),
     ).toBe(true)
     expect(calls.some((call) => call.url.includes('/avatars/old.jpg'))).toBe(false)
-
-    const puts = calls.filter((call) => call.method === 'PUT')
-    expect(puts).toHaveLength(2)
-    const svgPut = puts[0]
-    const svg = decodeBase64(
-      String((JSON.parse(svgPut?.body ?? '{}') as { content?: string }).content),
-    )
-    expect(svg).toContain('>Alice<')
-    expect(svg).toContain('data:image/webp;base64,')
-    expect(svg).toContain('https://github.com/vhxubo')
-
-    const metaPut = puts[1]
-    const meta = JSON.parse(
-      decodeBase64(String((JSON.parse(metaPut?.body ?? '{}') as { content?: string }).content)),
-    ) as { domain: string; sponsors: number; stats: { totalCoins: number } }
-    expect(meta.domain).toBe('blog.example.com')
-    expect(meta.sponsors).toBe(2)
-    expect(meta.stats.totalCoins).toBe(550)
+    expect(calls.some((call) => call.url.includes('api.github.com'))).toBe(false)
   })
 
   it('401 时抛 WallUnauthorizedError，交给上层刷新令牌重试', async () => {
@@ -199,12 +188,12 @@ describe('generateWall', () => {
       vi.fn(async () => jsonResponse({ c: 401, m: 'unauthorized' }, 401)),
     )
     await expect(
-      generateWall({
-        config,
+      buildWall({
         env: {} as SponsorWallEnv,
         user,
         accessToken: 'expired',
-        input: { domain: 'a.com', title: '', github: '', width: 800, maxSponsors: 10 },
+        input: { ...input, domain: 'a.com' },
+        maxPages: 40,
       }),
     ).rejects.toThrow('2libra 登录态已过期')
   })
@@ -215,14 +204,45 @@ describe('generateWall', () => {
       vi.fn(async () => jsonResponse({ c: 403, code: 'insufficient_scope' }, 403)),
     )
     await expect(
-      generateWall({
-        config,
+      buildWall({
         env: {} as SponsorWallEnv,
         user,
         accessToken: 'token',
-        input: { domain: 'a.com', title: '', github: '', width: 800, maxSponsors: 10 },
+        input: { ...input, domain: 'a.com' },
+        maxPages: 40,
       }),
     ).rejects.toThrow('2libra 授权缺少读取金币流水的权限')
+  })
+})
+
+describe('uploadWall', () => {
+  it('提交 wall.svg 与 meta.json，返回三种地址', async () => {
+    const calls = stubFetch()
+    const built = await buildWall({
+      env: {} as SponsorWallEnv,
+      user,
+      accessToken: 'token',
+      input,
+      maxPages: 40,
+    })
+    const { commit, urls } = await uploadWall({ config, user, built })
+
+    expect(commit).toBe('commit-1')
+    expect(urls.svg).toBe(
+      'https://cdn.jsdelivr.net/gh/vhxubo/2libra-assets@main/sponsors/vhxubo/blog.example.com/wall.svg',
+    )
+
+    const puts = calls.filter((call) => call.method === 'PUT')
+    expect(puts).toHaveLength(2)
+    const svg = decodeBase64(
+      String((JSON.parse(puts[0]?.body ?? '{}') as { content?: string }).content),
+    )
+    expect(svg).toContain('>Alice<')
+    const meta = JSON.parse(
+      decodeBase64(String((JSON.parse(puts[1]?.body ?? '{}') as { content?: string }).content)),
+    ) as { domain: string; sponsors: number }
+    expect(meta.domain).toBe('blog.example.com')
+    expect(meta.sponsors).toBe(2)
   })
 })
 
@@ -231,3 +251,9 @@ describe('formatWallTime', () => {
     expect(formatWallTime(new Date('2026-12-09T04:05:00.000Z'))).toBe('2026-12-09 12:05')
   })
 })
+
+/** 测试里解码 base64：Worker 侧没有 Buffer，用 atob + TextDecoder 保持一致。 */
+function decodeBase64(value: string): string {
+  const binary = atob(value)
+  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+}

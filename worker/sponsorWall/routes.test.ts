@@ -96,13 +96,18 @@ afterEach(() => {
 })
 
 describe('GET /api/sponsor-wall/config', () => {
-  it('未配置令牌时 enabled=false', async () => {
+  it('没配仓库时仍可预览，只是 uploadEnabled=false', async () => {
     const res = await worker.fetch(
       new Request('https://example.com/api/sponsor-wall/config'),
       baseEnv,
     )
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ enabled: false, repo: null })
+    expect(await res.json()).toMatchObject({
+      enabled: true,
+      uploadEnabled: false,
+      repo: null,
+      maxSponsors: 60,
+    })
   })
 
   it('配置后回传仓库与上限', async () => {
@@ -112,6 +117,7 @@ describe('GET /api/sponsor-wall/config', () => {
     )
     expect(await res.json()).toMatchObject({
       enabled: true,
+      uploadEnabled: true,
       repo: 'vhxubo/2libra-assets',
       branch: 'main',
       maxSponsors: 30,
@@ -120,9 +126,30 @@ describe('GET /api/sponsor-wall/config', () => {
 })
 
 describe('POST /api/sponsor-wall/generate', () => {
-  it('未配置 GitHub 令牌时 503', async () => {
+  it('默认不上传：返回 SVG 供前端展示与下载，不请求 GitHub', async () => {
+    stubUpstream()
     const res = await worker.fetch(
-      postGenerate({ domain: 'a.com' }, await sessionCookie()),
+      postGenerate({ domain: 'blog.example.com' }, await sessionCookie()),
+      baseEnv,
+    )
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      uploaded: boolean
+      svg: string
+      urls: unknown
+      commit: unknown
+    }
+    expect(body.uploaded).toBe(false)
+    expect(body.urls).toBeNull()
+    expect(body.commit).toBeNull()
+    expect(body.svg).toContain('<svg')
+    expect(body.svg).toContain('>alice<')
+  })
+
+  it('要求上传但没配仓库时 503', async () => {
+    stubUpstream()
+    const res = await worker.fetch(
+      postGenerate({ domain: 'a.com', upload: true }, await sessionCookie()),
       baseEnv,
     )
     expect(res.status).toBe(503)
@@ -152,7 +179,14 @@ describe('POST /api/sponsor-wall/generate', () => {
     stubUpstream()
     const res = await worker.fetch(
       postGenerate(
-        { domain: 'blog.example.com', title: '赞助墙', github: '', width: 800, maxSponsors: 10 },
+        {
+          domain: 'blog.example.com',
+          title: '赞助墙',
+          github: '',
+          width: 800,
+          maxSponsors: 10,
+          upload: true,
+        },
         await sessionCookie(),
       ),
       { ...baseEnv, GITHUB_TOKEN: 'gh' },

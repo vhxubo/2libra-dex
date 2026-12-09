@@ -39,13 +39,18 @@ export interface WallInput {
 }
 
 export interface WallResult {
+  /** 是否已提交到 GitHub；false 时只有 svg，供前端预览与下载。 */
+  uploaded: boolean
   domain: string
   folder: string
   svgPath: string
-  urls: { svg: string; raw: string; page: string }
+  /** 渲染结果本身（含内联头像），前端据此展示与导出高清图。 */
+  svg: string
   sponsors: number
   stats: WallStats
   updatedAt: string
-  /** 上传成功后的 commit SHA；仓库未配置时为 null。 */
+  /** 上传后的三种地址；未上传（或未配置仓库）时为 null。 */
+  urls: { svg: string; raw: string; page: string } | null
+  /** 上传成功后的 commit SHA；未上传时为 null。 */
   commit: string | null
 }

@@ -40,12 +40,12 @@
   OAUTH_CLIENT_SECRET=<2libra 应用的 client_secret>
   OAUTH_REDIRECT_URI=<与 2libra 注册值完全一致的回调地址>
   AUTH_SESSION_KEY=<任意高强度随机串,用于会话签名>
-  # 赞助墙(可选):生成后提交到独立仓库,不配则 /api/sponsor-wall/config 返回 enabled=false
+  # 赞助墙上传(可选):不配也能预览与下载,只是没有「生成并上传」入口
   GITHUB_TOKEN=<fine-grained PAT,只需目标仓库的 Contents: Read and write>
   SPONSOR_WALL_REPO=vhxubo/2libra-assets
   ```
 
-  未配置这些变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」;赞助墙同样降级为「暂未开放」,其余功能不受影响。
+  未配置 OAuth 变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,赞助墙也降级为「暂未开放」;只缺 `GITHUB_TOKEN` 时预览与下载照常可用。
 
 ### 方式一:Vite 开发服务器(日常开发)
 
@@ -114,11 +114,15 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 ## 赞助墙(/sponsor-wall)
 
-把「谁打赏过我」渲染成一张可嵌进 README / 博客的 SVG。逻辑迁移自 [2libra-sponsor-wall](https://github.com/vhxubo/2libra-sponsor-wall),但生成与上传都在 Worker 内完成。
+把「谁打赏过我」渲染成一张可嵌进 README / 博客的图。逻辑迁移自 [2libra-sponsor-wall](https://github.com/vhxubo/2libra-sponsor-wall),渲染全部在 Worker 内完成。
 
-### 为什么必须在服务端生成
+默认**只渲染、不上传**:页面直接展示服务端返回的 SVG,并可下载 2 倍分辨率 PNG 或矢量 SVG;需要固定链接(嵌 README / 博客)时再点「上传到 GitHub」,由服务端重新渲染并提交。
 
-浏览器只提交配置(域名、标题、画布宽度、展示人数),不提交任何图片。Worker 自己扫流水、取头像、渲染 SVG 并提交到 GitHub,仓库里出现的每个字节都由服务端渲染,因此不存在「谁都能往仓库里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
+### 为什么图片必须由服务端生成
+
+浏览器只提交配置(域名、标题、画布宽度、展示人数),不提交任何图片。Worker 自己扫流水、取头像、渲染 SVG;上传时仓库里出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往仓库里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
+
+下载的 PNG 是浏览器把服务端返回的 SVG 画到 canvas 再导出的,只落到用户本地,不参与任何上传路径。
 
 ### 生成链路
 
@@ -126,7 +130,9 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 2. 对要展示的人各查一次 `GET /v1/users/:name`,以主页当前头像为准(流水里的头像是打赏那一刻的快照);
 3. 头像走 2libra 头像域的 Cloudflare 图片缩放(`r2.2libra.com/cdn-cgi/image/width=<px>,format=webp/avatars/...`,单张约 5 KB),内联成 data URI —— SVG 用 `<img src>` 嵌进 README 后浏览器不再加载任何外部资源;
 4. 按档位(≥1000 金币 96px、≥500 72px、其余 56px)算版式,输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换;
-5. 用 GitHub contents API 提交 `wall.svg` 与 `meta.json`(已存在的文件先读 sha 再 PUT,即原地覆盖)。
+5. 把 SVG 直接回给页面(预览 + 下载);`upload: true` 时才用 GitHub contents API 提交 `wall.svg` 与 `meta.json`(已存在的文件先读 sha 再 PUT,即原地覆盖)。
+
+PNG 导出在浏览器里完成:把深色媒体查询固定成浅色、填白底、按 2 倍尺寸画到 canvas。这样既能出高清图,又不必在 Worker 里塞中文字体。
 
 ### 路径规则
 
@@ -137,19 +143,21 @@ sponsors/<用户名>/<域名>/meta.json
 
 路径只由「用户名 + 域名」决定,不含时间戳:同一域名重复生成会覆盖同一个文件,嵌进 README 的链接永远不变。域名会归一化(去协议、路径、端口与 `www.` 前缀,小写),`https://Blog.Example.com/x` 与 `blog.example.com` 落到同一目录。
 
-生成结果返回三种地址:jsDelivr CDN(README 用)、GitHub raw(缓存短,生成后立刻预览)、GitHub 网页。
+上传后返回三种地址:jsDelivr CDN(README 用)、GitHub raw(缓存短)、GitHub 网页。
 
 ### 接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/sponsor-wall/config` | 是否已配置仓库,以及展示人数 / 页数上限 |
-| `GET` | `/api/sponsor-wall/walls` | 当前用户已生成的墙(读仓库目录 + 各自的 `meta.json`) |
-| `POST` | `/api/sponsor-wall/generate` | 生成并上传;请求体 `{ domain, title, github, width, maxSponsors }` |
+| `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, repo, maxSponsors, maxPages }`;`uploadEnabled` 才代表能上传 |
+| `GET` | `/api/sponsor-wall/walls` | 当前用户已上传的墙(读仓库目录 + 各自的 `meta.json`),未配仓库时 503 |
+| `POST` | `/api/sponsor-wall/generate` | 请求体 `{ domain, title, github, width, maxSponsors, upload? }`;默认 `upload: false`,只返回 `svg` 与统计,`urls`/`commit` 为 `null` |
 
-三个接口都不接受图片。`generate` 需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:economy`。
+接口都不接受图片。`generate` 需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:economy`;要求上传但服务端没配仓库时 503,页面会提示先下载自行托管。
 
 ### 部署配置
+
+预览与下载不需要任何 GitHub 配置;只有上传需要下面两步。
 
 1. 建一个只放生成物的公开仓库(默认 `vhxubo/2libra-assets`),目录由服务端创建,不需要手工初始化。
 2. 建 fine-grained PAT,权限只需该仓库的 **Contents: Read and write**,写入 secret:
@@ -162,20 +170,21 @@ sponsors/<用户名>/<域名>/meta.json
    ```
 
 3. 可选变量:`SPONSOR_WALL_CDN_BASE`(换成自建 CDN 前缀)、`SPONSOR_WALL_MAX_PAGES`(默认 40)、`SPONSOR_WALL_MAX_SPONSORS`(默认 60,上限 100)。
-4. 可选 KV:`npx wrangler kv namespace create SPONSOR_WALL_KV`,在 `wrangler.jsonc` 加 `kv_namespaces` 绑定。绑定后头像按 URL 缓存 7 天(重复生成几乎不再拉头像),并给同一账号加 30 秒生成冷却。
+4. 可选 KV:`npx wrangler kv namespace create SPONSOR_WALL_KV`,在 `wrangler.jsonc` 加 `kv_namespaces` 绑定。绑定后头像按 URL 缓存 7 天(重复生成几乎不再拉头像),并给同一账号加冷却(预览 5 秒、上传 30 秒)。
 
 ### 限制与已知取舍
 
 - **子请求预算**:单次生成约 `页数 + 2 × 人数 + 4` 次子请求。免费套餐 50 次只够小墙(约 4 页、10 人);默认 40 页 + 60 人约 164 次,需要 Workers Paid(1000 次)与更长的 CPU 时间。超出时页面会提示,也可调低 `SPONSOR_WALL_MAX_PAGES` / `SPONSOR_WALL_MAX_SPONSORS`。
-- **只出 SVG,不出 PNG**:原工具用 sharp 出 PNG 给公众号 / 知乎兜底,Worker 里没有 sharp;用 resvg-wasm 又要额外塞一份中文字体(数 MB),超出 Worker 体积预算,所以这里不生成 PNG。
-- **jsDelivr 缓存约 12 小时**:刚更新的图在 CDN 上可能还是旧的;页面预览走 GitHub raw,并带 `?v=<commit>` 绕过缓存。急用时可临时访问 `@<commit-sha>`。
+- **PNG 由浏览器导出**:服务端只产出 SVG。Worker 里没有 sharp,resvg-wasm 又要额外塞一份中文字体(数 MB),超出体积预算;浏览器自带字体与渲染器,导出 2 倍图更省事。PNG 固定浅色(公众号 / 知乎这类平台不吃深色),要深色请下载 SVG 或用深色主题的浏览器。
+- **jsDelivr 缓存约 12 小时**:刚上传的图在 CDN 上可能还是旧的;页面预览走本地渲染或 GitHub raw,并带 `?v=<commit>` 绕过缓存。急用时可临时访问 `@<commit-sha>`。
 - **头像回查失败不影响出图**:查不到就退回流水快照,再失败画首字母占位图。
 
 ### 故障排查
 
 | 现象 | 原因 |
 | --- | --- |
-| 页面显示「赞助墙暂未开放」 | 没配 `GITHUB_TOKEN`,`/api/sponsor-wall/config` 返回 `enabled: false` |
+| 页面显示「赞助墙暂未开放」 | 没配 `AUTH_SESSION_KEY`(登录不可用),`/api/sponsor-wall/config` 返回 `enabled: false` |
+| 页面没有「生成并上传」按钮 | 没配 `GITHUB_TOKEN`,`uploadEnabled: false`,预览与下载仍可用 |
 | `GitHub 令牌没有写入该仓库的权限` | PAT 没勾 Contents: Read and write,或没授权到目标仓库 |
 | `GitHub 仓库或分支不存在` | `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` 写错,或仓库还没建 |
 | 图片里有人只有首字母 | 头像下载失败或超过 120 KB 体积上限,已降级为占位图 |
@@ -247,7 +256,8 @@ src/
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
   features/sponsor-wall/ # 赞助墙页(登录后填域名 → 生成 → 展示 CDN 链接与 Markdown 片段)
     api.ts types.ts      # 接口调用与数据形状
-    SponsorWallPage.tsx  # 页面:表单、结果预览、已生成列表
+    download.ts          # SVG → 2 倍 PNG(浏览器 canvas 导出)与 SVG 下载
+    SponsorWallPage.tsx  # 页面:表单、预览、下载、上传与已上传列表
   features/changelog/    # 更新记录页(data.ts 为条目数据,ChangelogPage.tsx 为页面)
   test/setup.ts          # Vitest 测试环境准备
 ```
@@ -411,7 +421,7 @@ npx wrangler deploy
 
 未配置 secret 时站点其余功能不受影响,仅登录入口显示「登录暂未开放」。
 
-赞助墙另需 `GITHUB_TOKEN`(以及可选的 `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` / `SPONSOR_WALL_CDN_BASE` / `SPONSOR_WALL_MAX_*`),配置方式见上方「赞助墙」小节;不配时该页显示「赞助墙暂未开放」。
+赞助墙的**上传**功能另需 `GITHUB_TOKEN`(以及可选的 `SPONSOR_WALL_REPO` / `SPONSOR_WALL_BRANCH` / `SPONSOR_WALL_CDN_BASE` / `SPONSOR_WALL_MAX_*`),配置方式见上方「赞助墙」小节;不配时页面仍可预览与下载,只是没有上传入口。
 
 ## 部署(其他静态托管)
 

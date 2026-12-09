@@ -28,12 +28,13 @@ export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: '2026-12-09',
     kind: 'feature',
-    title: '赞助墙：服务端生成并上传 GitHub',
+    title: '赞助墙：服务端渲染，可下载高清图，按需上传',
     changes: [
-      '新增「赞助墙」页：把「谁打赏过我」渲染成一张可嵌进 README 的 SVG，登录后填域名即可生成。',
-      '生成与上传全部在 Cloudflare Worker 内完成：扫描金币流水、按打赏人聚合、回查当前头像、内联成 data URI 后渲染 SVG，再提交到独立仓库；浏览器只提交配置，不提交任何图片。',
-      '图片路径由用户名与域名固定为 sponsors/<用户名>/<域名>/wall.svg，同一域名重复生成会原地覆盖，嵌入链接保持不变。',
-      '生成结果给出 jsDelivr CDN、GitHub raw 与网页三种地址，并附可直接粘贴的 Markdown 片段；已生成的墙按目录列出。',
+      '新增「赞助墙」页：把「谁打赏过我」渲染成一张可嵌进 README 的图，登录后填域名即可生成。',
+      '默认只渲染不上传：服务端返回 SVG，页面直接预览，并可下载 2 倍分辨率 PNG 或矢量 SVG；需要固定链接时再点「上传到 GitHub」。',
+      '渲染全部在 Cloudflare Worker 内完成：扫描金币流水、按打赏人聚合、回查当前头像、内联成 data URI 后出图；浏览器只提交配置，不提交任何图片。',
+      'PNG 由浏览器把 SVG 画到 canvas 导出（固定浅色、2 倍尺寸），既避开 Worker 里没有 sharp / 中文字体的问题，也不经过任何上传路径。',
+      '上传时路径由用户名与域名固定为 sponsors/<用户名>/<域名>/wall.svg，同一域名重复生成会原地覆盖，嵌入链接保持不变；结果给出 jsDelivr、GitHub raw 与网页三种地址，并附 Markdown 片段。',
       '头像不再依赖 sharp：直接走 2libra 头像域的图片缩放，单张约 5 KB，整张墙通常 20–40 KB。',
     ],
   },
