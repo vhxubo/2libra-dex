@@ -20,6 +20,7 @@ const meData = {
   user_number: 'u_123',
   avatar_url: 'https://r2.2libra.com/a.png',
   level: 4,
+  is_pro: true,
 }
 
 function ok<T>(data: T): Response {
@@ -132,7 +133,14 @@ describe('exchangeCodeForUser', () => {
       }),
     )
     const result = await exchangeCodeForUser(config, 'c2', 'verifier')
-    expect(result.user).toEqual({ id: 'u1', username: 'jimmy', user_number: 'u_123', avatar_url: null, level: 4 })
+    expect(result.user).toEqual({
+      id: 'u1',
+      username: 'jimmy',
+      user_number: 'u_123',
+      avatar_url: null,
+      level: 4,
+      is_pro: false,
+    })
   })
 
   it('用户资料关键字段缺失时抛 OAuthError', async () => {

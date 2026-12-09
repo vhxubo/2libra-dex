@@ -32,6 +32,7 @@ const notifications = [
       id: 'u-alice',
       username: 'alice',
       avatar_url: 'https://r2.2libra.com/avatars/aa/bb/alice.gif',
+      is_pro: true,
     },
     payload: { amount: 300, rewardType: 'post' },
     created_at: '2026-12-01T10:00:00.000Z',
@@ -110,7 +111,9 @@ describe('buildWall', () => {
     expect(built.stats.skippedSelf).toBe(1)
     expect(built.username).toBe('vhxubo')
     expect(built.footerUrl).toBe('https://2libra-dex.vhxubo.com/sponsor-wall')
-    expect(built.svg).toContain('>alice<')
+    expect(built.svg).toContain('>alice · 2Libra Pro<')
+    expect(built.svg).toContain('class="pro-ring"')
+    expect(built.svg).toContain('data:image/png;base64,')
     expect(built.svg).toContain('data:image/webp;base64,')
     // 左下角是赞助墙页面的完整路径，不再是个人主页
     expect(built.svg).toContain('https://2libra-dex.vhxubo.com/sponsor-wall</text>')
@@ -161,8 +164,8 @@ describe('buildWall', () => {
     expect(built.avatars.loaded).toBe(0)
     expect(built.avatars.placeholder).toBe(2)
     expect(built.avatars.reasons['not-image:text/plain;charset=UTF-8']).toBe(1)
-    // 没有可用图片时整面墙不出现 <image>，全部退回 identicon
-    expect(built.svg).not.toContain('<image')
+    // 没有可用头像时不出现头像位图，全部退回 identicon（Pro 徽标是内联图标，不算头像）
+    expect(built.svg).not.toContain('data:image/webp;base64,')
     expect(built.svg).toContain('scale(0.56)')
   })
 })

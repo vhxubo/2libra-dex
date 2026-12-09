@@ -5,6 +5,8 @@ export interface WallSponsor {
   id: string | null
   username: string | null
   avatarUrl: string | null
+  /** 2Libra Pro 标识，渲染时在头像右下角叠加官方 Pro 徽标。 */
+  isPro?: boolean
   /** 累计打赏金币。 */
   coins: number
   /** 打赏笔数。 */

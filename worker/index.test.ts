@@ -121,6 +121,7 @@ const testUser = {
   user_number: 'u_123',
   avatar_url: null,
   level: 4,
+  is_pro: false,
 }
 
 function postExchange(body: unknown): Request {

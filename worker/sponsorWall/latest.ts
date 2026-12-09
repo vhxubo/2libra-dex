@@ -16,6 +16,11 @@ export interface LatestWall {
   thumb: string | null
   /** 图床给的删除地址（可能没有）。 */
   deleteUrl: string | null
+  /** 深色 PNG 的图床地址；有它才生成主题自适应 SVG。 */
+  darkUrl: string | null
+  /** 深色图床缩略图 / 删除地址（可能没有）。 */
+  darkThumb: string | null
+  darkDeleteUrl: string | null
   /** 图片自身的更新时间，与图上右下角那行一致。 */
   updatedAt: string
   /** 图上展示的人数。 */
@@ -48,6 +53,12 @@ export async function readLatest(
     url,
     thumb: typeof parsed.thumb === 'string' ? parsed.thumb : null,
     deleteUrl: typeof parsed.deleteUrl === 'string' ? parsed.deleteUrl : null,
+    darkUrl:
+      typeof parsed.darkUrl === 'string' && /^https?:\/\//.test(parsed.darkUrl)
+        ? parsed.darkUrl
+        : null,
+    darkThumb: typeof parsed.darkThumb === 'string' ? parsed.darkThumb : null,
+    darkDeleteUrl: typeof parsed.darkDeleteUrl === 'string' ? parsed.darkDeleteUrl : null,
     updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
     sponsors: typeof parsed.sponsors === 'number' && Number.isFinite(parsed.sponsors)
       ? parsed.sponsors

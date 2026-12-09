@@ -5,6 +5,8 @@ export interface SessionUser {
   user_number: string
   avatar_url: string | null
   level: number
+  /** 2Libra Pro 标识；旧会话没有该字段，按非 Pro 处理。 */
+  is_pro?: boolean
 }
 
 export const SESSION_COOKIE = 'session'
@@ -67,7 +69,8 @@ function isSessionUser(value: unknown): value is SessionUser {
     typeof user.username === 'string' &&
     typeof user.user_number === 'string' &&
     (user.avatar_url === null || typeof user.avatar_url === 'string') &&
-    typeof user.level === 'number'
+    typeof user.level === 'number' &&
+    (user.is_pro === undefined || typeof user.is_pro === 'boolean')
   )
 }
 

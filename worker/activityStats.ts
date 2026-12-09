@@ -50,6 +50,8 @@ export interface ActivityPerson {
   id: string | null
   username: string | null
   avatarUrl: string | null
+  /** 2Libra Pro 标识，用来在头像右下角叠加官方 Pro 徽标。 */
+  isPro?: boolean
   count: number
   coins: number
 }
@@ -164,6 +166,7 @@ interface RawNotificationPayload {
   /** 分身通知的 `from_user` 是 null，名字与头像只在这里。 */
   alias_username?: unknown
   alias_avatar_url?: unknown
+  alias_is_pro?: unknown
 }
 
 interface RawTransaction {
@@ -185,12 +188,14 @@ interface RawUser {
   id?: unknown
   username?: unknown
   avatar_url?: unknown
+  is_pro?: unknown
 }
 
 interface KnownUser {
   id: string | null
   username: string | null
   avatarUrl: string | null
+  isPro: boolean
 }
 
 interface SelfIdentity {
@@ -241,7 +246,7 @@ function readUser(value: unknown): KnownUser | null {
   const id = asString(raw.id)
   const username = asString(raw.username)
   if (id === null && username === null) return null
-  return { id, username, avatarUrl: asString(raw.avatar_url) }
+  return { id, username, avatarUrl: asString(raw.avatar_url), isPro: raw.is_pro === true }
 }
 
 function sameUser(user: KnownUser, self: SelfIdentity): boolean {
@@ -416,12 +421,15 @@ export function accumulateActivity(
           id: person.id,
           username: person.username,
           avatarUrl: person.avatarUrl,
+          isPro: person.isPro,
           count: 1,
           coins,
         })
       } else {
         personEntry.count += 1
         personEntry.coins += coins
+        // Pro 可能中途开通：任一段看到 is_pro 就补上
+        if (person.isPro) personEntry.isPro = true
       }
     }
   }
@@ -521,7 +529,12 @@ function rewardFromNotification(value: unknown): RawTransaction | null {
     const username = asString(payload.alias_username)
     const avatarUrl = asString(payload.alias_avatar_url)
     if (username !== null || avatarUrl !== null) {
-      person = { id: asString(notification.from_user_id), username, avatarUrl }
+      person = {
+        id: asString(notification.from_user_id),
+        username,
+        avatarUrl,
+        isPro: payload?.alias_is_pro === true,
+      }
     }
   }
 
@@ -535,7 +548,9 @@ function rewardFromNotification(value: unknown): RawTransaction | null {
     created_at: asString(notification.created_at),
     // 还原成上游原始字段名，聚合侧统一走 readUser
     from_user:
-      person === null ? null : { id: person.id, username: person.username, avatar_url: person.avatarUrl },
+      person === null
+        ? null
+        : { id: person.id, username: person.username, avatar_url: person.avatarUrl, is_pro: person.isPro },
   }
 }
 

@@ -186,6 +186,7 @@ describe('SponsorWallPage', () => {
     ).toBeTruthy()
     expect(publishBody).toMatchObject({ ticket: 'ticket-1' })
     expect(String((publishBody as { image?: string }).image)).toMatch(/^[A-Za-z0-9+/=]+$/)
+    expect(String((publishBody as { darkImage?: string }).darkImage)).toMatch(/^[A-Za-z0-9+/=]+$/)
     expect(screen.getByRole('button', { name: '已上传' })).toBeDisabled()
   })
 

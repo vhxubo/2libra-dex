@@ -286,6 +286,39 @@ describe('fetchActivityStatsChunk', () => {
     ])
   })
 
+  it('收到的打赏：透传真身与分身的 Pro 标识', async () => {
+    const list = [
+      {
+        id: 'nt-pro-1',
+        type: 'get_reward',
+        from_user_id: 'u-pro',
+        from_user: { id: 'u-pro', username: 'prouser', avatar_url: null, is_pro: true },
+        payload: { amount: 100, path: '/post/dev/abc' },
+        created_at: '2026-11-11T02:14:33.000Z',
+      },
+      {
+        id: 'nt-pro-2',
+        type: 'get_reward',
+        from_user_id: 'u-alias-pro',
+        from_user: null,
+        payload: { amount: 100, alias_username: 'aliaspro', alias_is_pro: true },
+        created_at: '2026-11-11T02:15:33.000Z',
+      },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => notificationResponse(list, { total: 2, totalPages: 1 })),
+    )
+    const stats = await fetchActivityStatsChunk('at-1', {
+      type: 'reward_in',
+      self: { id: 'u1', username: 'jimmy' },
+    })
+    expect(stats.topRecipients.map((person) => [person.username, person.isPro])).toEqual([
+      ['prouser', true],
+      ['aliaspro', true],
+    ])
+  })
+
   it('发出的表情：只统计 ❤️，byEmoji 仍保留全部类型供识别失败时提示', async () => {
     const items = [
       item({

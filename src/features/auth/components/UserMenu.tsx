@@ -27,6 +27,7 @@ export function UserMenu() {
           seed={user.username}
           alt={`${user.username} 的头像`}
           className="size-8"
+          pro={user.is_pro}
         />
         <span className="hidden max-w-24 truncate text-sm font-medium sm:inline">{user.username}</span>
       </DropdownMenuTrigger>

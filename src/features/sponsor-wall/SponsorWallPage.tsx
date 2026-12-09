@@ -165,16 +165,22 @@ export default function SponsorWallPage() {
     }
   }, [])
 
-  /** 上传走图床：先在浏览器栅格化，再交给 Worker 提交并记录「用户名 → 最新图」。 */
+  /** 上传走图床：浏览器栅格化浅/深两张 PNG，稳定地址再把它们包成单链主题图。 */
   const upload = useCallback(async () => {
     if (wall === null) return
     setPhase('uploading')
     setError(null)
     setErrorDetail(null)
     try {
-      const png = await svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'light' })
-      const image = await blobToBase64(png)
-      setPublished(await publishWall({ image, ticket: wall.ticket }))
+      const [lightPng, darkPng] = await Promise.all([
+        svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'light' }),
+        svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'dark' }),
+      ])
+      const [image, darkImage] = await Promise.all([
+        blobToBase64(lightPng),
+        blobToBase64(darkPng),
+      ])
+      setPublished(await publishWall({ image, darkImage, ticket: wall.ticket }))
     } catch (cause) {
       if (cause instanceof WallApiError) {
         setError(cause.message)
@@ -396,7 +402,7 @@ export default function SponsorWallPage() {
               {link === null ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
                   {feature.uploadEnabled
-                    ? '上传后会得到一个按用户名固定的地址：以后重新生成，旧链接自动指向最新一张。'
+                    ? '上传后会得到一个按用户名固定的地址：自动适配浅色/深色主题，重新生成后旧链接也指向最新一张。'
                     : '服务端还没有配置图床密钥，可先下载图片自行托管。'}
                 </p>
               ) : (
@@ -450,7 +456,8 @@ export default function SponsorWallPage() {
                     </div>
                   )}
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    这个地址永远返回该用户名最新上传的一张；GitHub 的图片代理会自己缓存，换图后可能需要几小时。
+                    这个地址永远返回该用户名最新一张，并按阅读器的浅色/深色主题自动切换；GitHub
+                    的图片代理会自己缓存，换图后可能需要几小时。
                   </p>
                 </div>
               )}

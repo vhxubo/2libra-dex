@@ -28,6 +28,16 @@ export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: '2026-12-09',
     kind: 'feature',
+    title: '赞助墙：一个链接自动适配深浅主题',
+    changes: [
+      '上传时把同一面墙分别导出浅色 / 深色两张 PNG 存进图床，稳定地址把它们包成一张主题自适应 SVG。',
+      'README / 博客里只贴一个链接，浏览器按阅读器的浅色 / 深色模式自动选图，不需要维护两条地址。',
+      '旧链接继续可用：只有一张图的旧记录仍按原方式返回 PNG。',
+    ],
+  },
+  {
+    date: '2026-12-09',
+    kind: 'feature',
     title: '赞助墙：图片下方直接给出地址与 Markdown',
     changes: [
       '上传成固定链接后，真实图片地址紧跟显示在图片下方，完整展示不截断，旁边一键复制。',

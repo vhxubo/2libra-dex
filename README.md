@@ -4,6 +4,18 @@
 
 > 数据说明:当前收录 34 条徽章记录、202 条潘多拉事件记录(按效果去重后,页面按事件名合并为 29 组)。本站不宣称是完整官方图鉴,也不推断稀有度名称、获取有效期或当前可获取状态。
 
+## README 嵌入徽章
+
+单文件、自动跟随浅色/深色主题:
+
+```md
+<a href="https://2libra-dex.vhxubo.com/">
+  <img alt="2Libra 图鉴" src="https://2libra-dex.vhxubo.com/2libra-dex-badge.svg" width="236" height="40">
+</a>
+```
+
+徽章 SVG 在 `public/2libra-dex-badge.svg`,内嵌 `@media (prefers-color-scheme: dark)`;GitHub/GitLab 等渲染器切主题时自动换色,不需要两份文件。
+
 ## 技术栈
 
 - Vite + React 19 + TypeScript
@@ -117,13 +129,13 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 页面只有一个「生成」按钮:宽度固定 800、人数固定取前 60 位、图片左下角固定写赞助墙的线上完整路径、右下角固定写生成时间。生成完成后可以下载 2 倍 PNG / 矢量 SVG,也可以「上传成固定链接」。
 
-上传成功后,图片正下方就是地址区:第一行是完整不截断的固定图片地址(可一键复制),下面依次给出 Markdown 图片写法 `![2libra 赞助者墙](地址)` 与居中的 HTML `<img>` 片段,各自带复制按钮;图床直链与「查看原图」也收在同一块里。
+上传成功后,图片正下方就是地址区:第一行是完整不截断的固定图片地址(可一键复制),下面依次给出 Markdown 图片写法 `![2libra 赞助者墙](地址)` 与居中的 HTML `<img>` 片段,各自带复制按钮;这一个地址在浅色/深色主题下会自动换图,图床直链与「查看原图」也收在同一块里。
 
 ### 为什么图片必须由服务端生成
 
 浏览器不提交任何素材。Worker 自己扫打赏通知、取头像、渲染 SVG;上传时图床上出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往图床里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
 
-上传前的 PNG 由浏览器把服务端返回的 SVG 画到 canvas 再导出(图床通常拒收 SVG),这一步只发生在内存里,提交的仍然只能是这一张渲染结果。
+上传前的 PNG 由浏览器把服务端返回的 SVG 画到 canvas 再导出(图床通常拒收 SVG),浅色 / 深色各一张;这一步只发生在内存里,提交的仍然只能是这两张渲染结果。
 
 ### 存储:EasyImages 图床
 
@@ -137,14 +149,20 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 ```
 
-上传成功后把「用户名 → 这次的新地址」写进 KV;这个地址每次请求都按用户名读出最新一条,再代理图床原图回来(`Cache-Control: max-age=60`)。因此同一个人重新生成后,旧链接自动指向新图。注意 GitHub 的图片代理会自己缓存,那边可能几小时才刷新。
+上传成功后把「用户名 → 这次的新地址」写进 KV;这个地址每次请求都按用户名读出最新一条,**一个新的链接自动适配浅色/深色主题**:
+
+1. 浏览器把服务端 SVG 分别栅格化成浅色 / 深色两张 PNG,Worker 上传图床各存一张;
+2. 稳定地址把两张 PNG 读回来,内嵌成一张 SVG(两层 `<image>` + `@media (prefers-color-scheme: dark)`),浏览器按阅读器主题选一张;
+3. SVG 作为 `<img>` 加载时拿不到外部资源,所以两张 PNG 必须以 `data:` URI 内嵌 —— 这也是「结合图床但只给一个链接」的关键。
+
+`Cache-Control: max-age=60`。旧记录里只有一张 PNG 时仍按老方式代理单图,不会 404。GitHub 的图片代理会自己缓存,换图后可能几小时才刷新。
 
 ### 生成链路
 
 1. `GET /v1/me/notifications?type=get_reward&page=<n>&limit=50` 逐页翻完(5 页一批并发),按 `from_user` 聚合金币与笔数,排除自己打赏自己,按通知 `id` 去重;
 2. 通知里的 `from_user.avatar_url` 就是当前头像,不再逐人查 `/v1/users/:name`(子请求因此从「页数 + 2 × 人数」降到「页数 + 人数」);
 3. 头像走 2libra 头像域的 Cloudflare 图片缩放(`r2.2libra.com/cdn-cgi/image/width=<px>,format=webp,anim=false/avatars/...`,单张约 2–5 KB),内联成 data URI —— SVG 用 `<img src>` 嵌进 README 后浏览器不再加载任何外部资源;
-4. 按这张墙的实际金额区间自动切档(见下),输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换,页脚固定为左下线上路径 + 右下更新时间;
+4. 按这张墙的实际金额区间自动切档(见下),输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换,页脚固定为左下线上路径 + 右下更新时间;上传时再由浏览器分别导出浅/深两张 PNG 存进图床;
 5. 没有可用头像的人(上游 `avatar_url` 为空,或缩放后仍超 120 KB、下载失败)画 jdenticon 默认头像:图案由用户名哈希得到,同一个人每次生成都一致,内联成 `<g>` 路径而不是 `<image>`,只多几百字节;
 6. SVG 直接回给页面(预览 + 下载)。头像全部内联在 SVG 里,所以拿到响应时图片已经是完整的,前端等 `<img>` 渲染完才放开下载与上传。
 
@@ -176,8 +194,8 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 | --- | --- | --- |
 | `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
 | `POST` | `/api/sponsor-wall/generate` | 无需请求体,返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
-| `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, ticket }`(PNG 的 base64 + 生成时签发的凭据),返回图床直链与稳定地址 |
-| `GET` | `/sponsor-wall/image/<用户名>.svg` | 稳定地址:按用户名代理最新一张图,没映射时 404 |
+| `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),返回图床直链、深色直链(如有)与稳定地址 |
+| `GET` | `/sponsor-wall/image/<用户名>.svg` | 稳定地址:有深浅两张图时返回主题自适应 SVG,只有一张时代理原 PNG,没映射时 404 |
 
 生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:me`(通知列表);没配图床密钥时 `publish` 回 503,页面只留下载。
 

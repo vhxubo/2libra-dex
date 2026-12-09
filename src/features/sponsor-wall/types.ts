@@ -50,11 +50,15 @@ export interface WallPublish {
   /** KV 未绑定映射时为 null。 */
   stableUrl: string | null
   stablePath: string | null
+  /** 深色 PNG 的图床直链；旧客户端上传时没有。 */
+  darkUrl?: string
 }
 
 export interface PublishPayload {
-  /** PNG 的 base64（不带 data URL 前缀）。 */
+  /** 浅色 PNG 的 base64（不带 data URL 前缀）。 */
   image: string
+  /** 深色 PNG 的 base64；带上后稳定地址会返回主题自适应 SVG。 */
+  darkImage?: string
   /** 生成时拿到的上传凭据。 */
   ticket: string
 }

@@ -3,9 +3,9 @@
  *
  * - GET  /config              功能是否可用、是否支持上传（固定尺寸也一并回传）
  * - POST /generate            扫流水 → 内联头像 → 渲染 SVG，只回给前端
- * - POST /publish             前端把 SVG 栅格化成 PNG 后提交，Worker 转存图床并记录映射
+ * - POST /publish             前端把 SVG 栅格化成浅/深两张 PNG 后提交，Worker 转存图床并记录映射
  * - GET  /sponsor-wall/image/<username>.svg
- *                             稳定地址：按用户名查最新图并代理回来，永远是最新一张
+ *                             稳定地址：把两张 PNG 包成一个主题自适应 SVG，永远是最新一张
  *
  * 只有登录用户能生成与上传；密钥只在 Worker 里，浏览器拿不到也调不到图床。
  */
@@ -26,6 +26,7 @@ import { readLatest, writeLatest } from './latest'
 import { parseStableImagePath, stableImagePath, stableImageUrl, userSlug } from './paths'
 import { WallScopeError, WallUnauthorizedError, WallUnavailableError } from './sponsors'
 import { signTicket, verifyTicket } from './ticket'
+import { buildThemeSvg, parsePngSize } from './themeSvg'
 
 export interface SponsorWallRouteEnv extends SponsorWallEnv {
   AUTH_SESSION_KEY?: string
@@ -202,6 +203,7 @@ async function handleGenerate(
 
 interface PublishBody {
   image?: unknown
+  darkImage?: unknown
   ticket?: unknown
 }
 
@@ -226,9 +228,9 @@ function decodePng(text: string): Uint8Array | null {
 }
 
 /** 图床上的文件名带用户名与时间，方便以后在图床后台按人检索。 */
-function uploadFilename(username: string, updatedAt: string): string {
+function uploadFilename(username: string, updatedAt: string, suffix = ''): string {
   const stamp = updatedAt.replace(/[-: ]/g, '')
-  return `sponsor-wall-${userSlug(username)}-${stamp}.png`
+  return `sponsor-wall-${userSlug(username)}-${stamp}${suffix}.png`
 }
 
 async function handlePublish(
@@ -244,6 +246,11 @@ async function handlePublish(
   const bytes = decodePng(body.image)
   if (bytes === null) {
     return json({ message: '图片格式非法，请重新生成后再上传' }, { status: 400 })
+  }
+  // darkImage 可选：老客户端只传一张，稳定地址仍按老方式代理单图。
+  const darkBytes = typeof body.darkImage === 'string' ? decodePng(body.darkImage) : null
+  if (typeof body.darkImage === 'string' && darkBytes === null) {
+    return json({ message: '深色图片格式非法，请重新生成后再上传' }, { status: 400 })
   }
   const ticket = await verifyTicket(secret, body.ticket)
   if (ticket === null) {
@@ -272,12 +279,23 @@ async function handlePublish(
     const uploaded = await uploadPng(
       config.token,
       bytes,
-      uploadFilename(ticket.username, ticket.updatedAt),
+      uploadFilename(ticket.username, ticket.updatedAt, darkBytes === null ? '' : '-light'),
     )
+    let darkUploaded: Awaited<ReturnType<typeof uploadPng>> | null = null
+    if (darkBytes !== null) {
+      darkUploaded = await uploadPng(
+        config.token,
+        darkBytes,
+        uploadFilename(ticket.username, ticket.updatedAt, '-dark'),
+      )
+    }
     const mapped = await writeLatest(env.SPONSOR_WALL_KV, ticket.username, {
       url: uploaded.url,
       thumb: uploaded.thumb,
       deleteUrl: uploaded.deleteUrl,
+      darkUrl: darkUploaded?.url ?? null,
+      darkThumb: darkUploaded?.thumb ?? null,
+      darkDeleteUrl: darkUploaded?.deleteUrl ?? null,
       updatedAt: ticket.updatedAt,
       sponsors: ticket.sponsors,
     })
@@ -289,6 +307,7 @@ async function handlePublish(
         // KV 没绑定时映射不了：只回直连地址，前端据此提示
         stableUrl: mapped ? stableImageUrl(ticket.username) : null,
         stablePath: mapped ? stableImagePath(ticket.username) : null,
+        ...(darkUploaded === null ? {} : { darkUrl: darkUploaded.url }),
       },
       { headers },
     )
@@ -325,33 +344,77 @@ export async function handleSponsorWallImage(
     })
   }
 
-  let upstream: Response
+  let lightResponse: Response
+  let darkResponse: Response | null = null
   try {
-    upstream = await fetch(latest.url, {
-      headers: { Accept: 'image/*' },
-      signal: AbortSignal.timeout(15_000),
-    })
+    lightResponse = await fetchWallImage(latest.url)
+    if (latest.darkUrl !== null) darkResponse = await fetchWallImage(latest.darkUrl)
   } catch {
     return new Response('图床暂时不可用', {
       status: 502,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     })
   }
-  if (!upstream.ok) {
+  if (!lightResponse.ok || (darkResponse !== null && !darkResponse.ok)) {
     return new Response('图床上的图片不存在', {
       status: 502,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     })
   }
 
-  const contentType = (upstream.headers.get('content-type') ?? '').toLowerCase()
-  return new Response(request.method === 'HEAD' ? null : upstream.body, {
-    headers: {
-      'Content-Type': contentType.startsWith('image/') ? contentType : 'image/png',
-      'Cache-Control': 'public, max-age=60',
-      // 方便排查「拿到的是哪一版」
-      'X-Wall-Updated-At': latest.updatedAt,
-    },
+  const cacheHeaders = {
+    'Cache-Control': 'public, max-age=60',
+    // 方便排查「拿到的是哪一版」
+    'X-Wall-Updated-At': latest.updatedAt,
+  }
+
+  // 老记录只有一张图：保持原来的纯 PNG 代理行为。
+  if (darkResponse === null) {
+    const contentType = (lightResponse.headers.get('content-type') ?? '').toLowerCase()
+    return new Response(request.method === 'HEAD' ? null : lightResponse.body, {
+      headers: {
+        'Content-Type': contentType.startsWith('image/') ? contentType : 'image/png',
+        ...cacheHeaders,
+      },
+    })
+  }
+
+  // 新记录：两张 PNG 内嵌进一个 SVG，按 prefers-color-scheme 自动选一张。
+  const [lightBytes, darkBytes] = await Promise.all([
+    lightResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+    darkResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+  ])
+  const lightSize = parsePngSize(lightBytes)
+  const darkSize = parsePngSize(darkBytes)
+  if (
+    lightSize === null ||
+    darkSize === null ||
+    lightSize.width !== darkSize.width ||
+    lightSize.height !== darkSize.height
+  ) {
+    return new Response('两张赞助墙图片尺寸不一致', {
+      status: 502,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
+  const svg = buildThemeSvg({
+    width: lightSize.width,
+    height: lightSize.height,
+    displayWidth: WALL_WIDTH,
+    light: lightBytes,
+    dark: darkBytes,
+    title: `2libra 赞助者墙 · @${name}`,
+  })
+  return new Response(request.method === 'HEAD' ? null : svg, {
+    headers: { 'Content-Type': 'image/svg+xml; charset=utf-8', ...cacheHeaders },
+  })
+}
+
+/** 图床取图统一超时与 Accept，避免每条分支各写一遍。 */
+function fetchWallImage(url: string): Promise<Response> {
+  return fetch(url, {
+    headers: { Accept: 'image/*' },
+    signal: AbortSignal.timeout(15_000),
   })
 }
 

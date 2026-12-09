@@ -30,6 +30,30 @@ describe('createSessionToken / verifySessionToken', () => {
     expect(await verifySessionToken(token, secret)).toEqual(user)
   })
 
+  it('旧会话没有 is_pro 时依然有效，按非 Pro 处理', async () => {
+    const body = toBase64Url(
+      JSON.stringify({ user: { ...user, is_pro: undefined }, iat: Math.floor(Date.now() / 1000) }),
+    )
+    const encoder = new TextEncoder()
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    )
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign('HMAC', key, encoder.encode(body)),
+    )
+    const signature = btoa(String.fromCharCode(...signatureBytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    const verified = await verifySessionToken(`${body}.${signature}`, secret)
+    expect(verified).not.toBeNull()
+    expect(verified?.is_pro).toBeUndefined()
+  })
+
   it('签发时可携带加密令牌，验证后原样返回', async () => {
     const token = await createSessionToken(user, secret, 'iv.cipher')
     expect(await verifySessionToken(token, secret)).toEqual(user)

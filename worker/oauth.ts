@@ -154,5 +154,6 @@ async function fetchMe(accessToken: string): Promise<SessionUser> {
     user_number: me.user_number,
     avatar_url: typeof me.avatar_url === 'string' ? me.avatar_url : null,
     level: me.level,
+    is_pro: me.is_pro === true,
   }
 }

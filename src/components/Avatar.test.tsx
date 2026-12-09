@@ -23,6 +23,23 @@ describe('Avatar', () => {
     expect(container.querySelector('svg')).not.toBeNull()
   })
 
+  it('pro 为真时叠加官方 Pro 徽标', () => {
+    const { container } = render(<Avatar src={null} seed="alice" pro className="size-8" />)
+    const badge = screen.getByLabelText('2Libra Pro')
+    expect(badge).toHaveAttribute('title', '2Libra Pro')
+    const badgeImg = badge.querySelector('img')
+    expect(badgeImg).toHaveAttribute('src', 'https://r2.2libra.com/site/pro.png')
+    // 徽标挂在头像右下角，约 1/3 大小，不裁掉头像本体
+    expect(badge.className).toContain('-bottom-[0.1rem]')
+    expect(badge.className).toContain('size-1/3')
+    expect(container.querySelector('svg')).not.toBeNull()
+  })
+
+  it('pro 为空时不渲染徽标', () => {
+    render(<Avatar src={null} seed="alice" />)
+    expect(screen.queryByLabelText('2Libra Pro')).toBeNull()
+  })
+
   it('默认头像随 seed 变化，同一 seed 稳定', () => {
     const first = render(<Avatar src={null} seed="alice" />).container.innerHTML
     const again = render(<Avatar src={null} seed="alice" />).container.innerHTML

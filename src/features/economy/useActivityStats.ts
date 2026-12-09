@@ -24,6 +24,8 @@ export interface ActivityPerson {
   id: string | null
   username: string | null
   avatarUrl: string | null
+  /** 2Libra Pro 标识，用于头像右下角的官方 Pro 徽标。 */
+  isPro?: boolean
   count: number
   coins: number
 }
@@ -145,7 +147,8 @@ function isPersonEntry(value: unknown): boolean {
     entry !== null &&
     isNullableString(entry.id) &&
     isNullableString(entry.username) &&
-    isNullableString(entry.avatarUrl)
+    isNullableString(entry.avatarUrl) &&
+    (entry.isPro === undefined || typeof entry.isPro === 'boolean')
   )
 }
 
@@ -389,6 +392,7 @@ function mergeChunk(type: ActivityType, current: ActivityStats, chunk: ActivityS
       personKey,
       (target, source) => {
         if (target.avatarUrl === null) target.avatarUrl = source.avatarUrl
+        if (source.isPro) target.isPro = true
       },
     ),
     topTargets: mergeRanked(type, current.topTargets, chunk.topTargets, targetKey, (target, source) => {

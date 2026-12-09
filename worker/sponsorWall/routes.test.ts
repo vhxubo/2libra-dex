@@ -24,8 +24,24 @@ const user = {
   level: 11,
 }
 
-/** 只带 PNG 头的最小合法图片（8 字节魔数）。 */
+/** 只带 PNG 头的最小合法图片（8 字节魔数），老客户端上传用。 */
 const PNG_BASE64 = 'iVBORw0KGgo='
+/** 带 IHDR 的 PNG：稳定地址需要从中读尺寸才能包主题 SVG。 */
+function pngWithSize(width: number, height: number): string {
+  const bytes = new Uint8Array(29)
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10]
+  signature.forEach((value, index) => {
+    bytes[index] = value
+  })
+  const view = new DataView(bytes.buffer)
+  view.setUint32(8, 13)
+  bytes.set([73, 72, 68, 82], 12) // IHDR
+  view.setUint32(16, width)
+  view.setUint32(20, height)
+  return btoa(String.fromCharCode(...bytes))
+}
+const PNG_BASE64_SIZED = pngWithSize(1600, 480)
+const DARK_IMAGE_URL = 'https://pic.mxpy.cn/i/2026/12/09/abc-dark.png'
 const IMAGE_URL = 'https://pic.mxpy.cn/i/2026/12/09/abc.png'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -243,6 +259,52 @@ describe('POST /api/sponsor-wall/publish', () => {
     })
   })
 
+  it('提交浅/深两张 PNG → 图床各存一张 → KV 记录两个地址', async () => {
+    const formBodies: FormData[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.includes('pic.mxpy.cn')) {
+          formBodies.push(init?.body as FormData)
+          return jsonResponse({
+            result: 'success',
+            code: 200,
+            url: formBodies.length === 1 ? IMAGE_URL : DARK_IMAGE_URL,
+          })
+        }
+        throw new Error(`unexpected fetch ${input}`)
+      }),
+    )
+    const kv = memoryKv()
+    const env = { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token', SPONSOR_WALL_KV: kv }
+
+    const res = await worker.fetch(
+      post(
+        '/api/sponsor-wall/publish',
+        { image: PNG_BASE64_SIZED, darkImage: PNG_BASE64_SIZED, ticket: await ticketFor() },
+        await sessionCookie(),
+      ),
+      env,
+    )
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      url: IMAGE_URL,
+      darkUrl: DARK_IMAGE_URL,
+      stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
+    })
+    expect(formBodies).toHaveLength(2)
+    expect((formBodies[0]?.get('image') as File).name).toBe(
+      'sponsor-wall-vhxubo-202612091200-light.png',
+    )
+    expect((formBodies[1]?.get('image') as File).name).toBe(
+      'sponsor-wall-vhxubo-202612091200-dark.png',
+    )
+    expect(JSON.parse(kv.store.get('wall:latest:v1:vhxubo') ?? '{}')).toMatchObject({
+      url: IMAGE_URL,
+      darkUrl: DARK_IMAGE_URL,
+    })
+  })
+
   it('没绑 KV 时仍上传，但稳定地址回 null', async () => {
     vi.stubGlobal(
       'fetch',
@@ -341,6 +403,41 @@ describe('GET /sponsor-wall/image/<username>.svg', () => {
     expect(res.headers.get('content-type')).toBe('image/png')
     expect(res.headers.get('cache-control')).toBe('public, max-age=60')
     expect(res.headers.get('x-wall-updated-at')).toBe('2026-12-09 12:00')
+  })
+
+  it('有深浅两张图时返回单链主题 SVG', async () => {
+    const kv = memoryKv()
+    kv.store.set(
+      'wall:latest:v1:vhxubo',
+      JSON.stringify({
+        url: IMAGE_URL,
+        darkUrl: DARK_IMAGE_URL,
+        updatedAt: '2026-12-09 12:00',
+        sponsors: 3,
+      }),
+    )
+    const bytes = Uint8Array.from(atob(PNG_BASE64_SIZED), (char) => char.charCodeAt(0))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input === IMAGE_URL || input === DARK_IMAGE_URL) {
+          return new Response(bytes, { headers: { 'content-type': 'image/png' } })
+        }
+        throw new Error(`unexpected fetch ${input}`)
+      }),
+    )
+    const res = await worker.fetch(
+      new Request('https://example.com/sponsor-wall/image/vhxubo.svg'),
+      { ...baseEnv, SPONSOR_WALL_KV: kv },
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/svg+xml; charset=utf-8')
+    expect(res.headers.get('x-wall-updated-at')).toBe('2026-12-09 12:00')
+    const body = await res.text()
+    expect(body).toContain('prefers-color-scheme: dark')
+    expect(body).toContain('class="theme-light"')
+    expect(body).toContain('class="theme-dark"')
+    expect(body).toContain('data:image/png;base64,')
   })
 
   it('没有映射时 404', async () => {

@@ -14,6 +14,7 @@
  * 图案由用户名决定，同一个人每次生成都一致，一面墙上几十个默认头像也不会长成一排灰圆圈。
  */
 import { identiconCircle } from './identicon'
+import { PRO_BADGE_HREF } from './proBadge'
 import type { WallSponsor } from './types'
 
 const FONT =
@@ -237,7 +238,8 @@ function colorRules(palette: Palette): string {
   .name { fill: ${palette.name}; }
   .footer { fill: ${palette.muted}; }
   .empty { fill: ${palette.muted}; }
-  .ring { stroke: ${palette.ring}; }`
+  .ring { stroke: ${palette.ring}; }
+  .pro-ring { fill: ${palette.card}; }`
 }
 
 function buildCss(): string {
@@ -246,7 +248,8 @@ function buildCss(): string {
   .footer { font-weight: 400; font-size: 11px; }
   .empty { font-weight: 400; font-size: 13px; }
   .card { stroke-width: 1; }
-  .ring { fill: none; stroke-width: 1; }`
+  .ring { fill: none; stroke-width: 1; }
+  .pro-ring { stroke: none; }`
   return `${base}${colorRules(PALETTE.light)}
   @media (prefers-color-scheme: dark) {${colorRules(PALETTE.dark)}
   }`
@@ -321,10 +324,26 @@ function renderCard({
   const body = `<clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>
     ${face}`
 
+  // Pro 徽标：与 2Libra 官方一致地挂在头像右下角，直径约头像的 1/3，
+  // 底下垫一圈卡片底色当描边。图片是内联 data URI，SVG 作为 <img> 嵌进 README 也能显示。
+  const proMarkup = sponsor.isPro === true
+    ? (() => {
+        const badge = avatar / 3
+        const br = badge / 2
+        const bx = x + avatar - br + 2
+        const by = y + avatar - br + 2
+        const proClipId = `pro-${index}`
+        return `<circle cx="${bx}" cy="${by}" r="${br + 1.5}" class="pro-ring"/>
+    <clipPath id="${proClipId}"><circle cx="${bx}" cy="${by}" r="${br}"/></clipPath>
+    <image x="${bx - br}" y="${by - br}" width="${badge}" height="${badge}" href="${PRO_BADGE_HREF}" clip-path="url(#${proClipId})" preserveAspectRatio="xMidYMid slice"/>`
+      })()
+    : ''
+
   return `<a href="${escapeXml(href)}" target="_blank" rel="noopener">
-    <title>${escapeXml(name)}</title>
+    <title>${escapeXml(name)}${sponsor.isPro === true ? ' · 2Libra Pro' : ''}</title>
     ${body}
     <circle cx="${cx}" cy="${cy}" r="${r - 0.5}" class="ring"/>
+    ${proMarkup}
     <text x="${cx}" y="${y + avatar + NAME_GAP}" class="name" font-size="${nameSize}" text-anchor="middle">${escapeXml(
       label,
     )}</text>

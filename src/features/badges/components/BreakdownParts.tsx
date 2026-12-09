@@ -39,6 +39,7 @@ export function PersonAvatar({ person }: { person: ActivityPerson }) {
       src={person.avatarUrl}
       seed={person.username ?? person.id}
       className="size-5"
+      pro={person.isPro}
     />
   )
 }

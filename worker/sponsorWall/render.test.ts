@@ -113,6 +113,28 @@ describe('renderWallSvg', () => {
     expect(svg).toContain('https://2libra-dex.vhxubo.com/sponsor-wall')
   })
 
+  it('Pro 赞助者在头像右下角叠加官方徽标，非 Pro 没有', () => {
+    const proSvg = renderWallSvg({
+      sponsors: [sponsor({ username: 'alice', coins: 1500, isPro: true })],
+      config,
+      updatedAt: '',
+      avatarHref: () => avatar(),
+    })
+    const plainSvg = renderWallSvg({
+      sponsors: [sponsor({ username: 'alice', coins: 1500, isPro: false })],
+      config,
+      updatedAt: '',
+      avatarHref: () => avatar(),
+    })
+    expect(proSvg).toContain('class="pro-ring"')
+    expect(proSvg).toContain('data:image/png;base64,')
+    expect(proSvg).toContain('>alice · 2Libra Pro<')
+    // 96px 头像的徽标约 32px，右下角略微外扩
+    expect(proSvg).toContain('width="32" height="32"')
+    expect(plainSvg).not.toContain('class="pro-ring"')
+    expect(plainSvg).not.toContain('data:image/png;base64,')
+  })
+
   it('没有头像时画 jdenticon 默认头像', () => {
     const svg = renderWallSvg({
       sponsors: [sponsor({ username: 'bob' })],

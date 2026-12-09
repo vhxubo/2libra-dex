@@ -59,18 +59,21 @@ interface RawUser {
   id?: unknown
   username?: unknown
   avatar_url?: unknown
+  is_pro?: unknown
 }
 
 interface RawPayload {
   amount?: unknown
   alias_username?: unknown
   alias_avatar_url?: unknown
+  alias_is_pro?: unknown
 }
 
 interface KnownUser {
   id: string | null
   username: string | null
   avatarUrl: string | null
+  isPro: boolean
 }
 
 export interface SelfIdentity {
@@ -101,7 +104,7 @@ function readUser(value: unknown): KnownUser | null {
   const id = asString(raw.id)
   const username = asString(raw.username)
   if (id === null && username === null) return null
-  return { id, username, avatarUrl: asString(raw.avatar_url) }
+  return { id, username, avatarUrl: asString(raw.avatar_url), isPro: raw.is_pro === true }
 }
 
 /**
@@ -115,7 +118,12 @@ function readSponsor(notification: RawNotification): KnownUser | null {
   const username = asString(payload?.alias_username)
   const avatarUrl = asString(payload?.alias_avatar_url)
   if (username === null && avatarUrl === null) return null
-  return { id: asString(notification.from_user_id), username, avatarUrl }
+  return {
+    id: asString(notification.from_user_id),
+    username,
+    avatarUrl,
+    isPro: payload?.alias_is_pro === true,
+  }
 }
 
 function sameUser(user: KnownUser, self: SelfIdentity): boolean {
@@ -242,6 +250,7 @@ export async function scanSponsors(
           id: person.id,
           username: person.username,
           avatarUrl: person.avatarUrl,
+          isPro: person.isPro,
           coins: amount,
           count: 1,
           lastAt: createdAt,
@@ -252,6 +261,8 @@ export async function scanSponsors(
       existing.count += 1
       // 旧通知里的头像可能是打赏那一刻的快照，遇到更新的就覆盖
       existing.avatarUrl ??= person.avatarUrl
+      // Pro 状态取任一条通知里的最新值，不因旧记录为 false 而丢失
+      if (person.isPro) existing.isPro = true
       if (createdAt !== null) {
         if (existing.lastAt === null || Date.parse(createdAt) > Date.parse(existing.lastAt)) {
           existing.lastAt = createdAt

@@ -326,6 +326,7 @@ function PersonAvatar({ person }: { person: ActivityPerson }) {
       src={person.avatarUrl}
       seed={person.username ?? person.id}
       className="size-9 border border-border"
+      pro={person.isPro}
     />
   )
 }
