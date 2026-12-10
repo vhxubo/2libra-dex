@@ -444,6 +444,13 @@ async function handlePublish(
 ): Promise<Response> {
   const body = (await request.json().catch(() => null)) as PublishBody | null
   if (body === null || typeof body.image !== 'string' || typeof body.ticket !== 'string') {
+    // 请求体被代理截断时浏览器只会看到笼统失败，这里留一条带体积的日志方便 tail 对照
+    console.warn(
+      '[sponsor-wall] publish body invalid',
+      `content-length=${request.headers.get('content-length') ?? '?'}`,
+      `hasImage=${typeof body?.image === 'string'}`,
+      `hasTicket=${typeof body?.ticket === 'string'}`,
+    )
     return json({ message: '缺少图片内容，请重新生成后再上传' }, { status: 400 })
   }
   const bytes = decodePng(body.image)
@@ -483,6 +490,13 @@ async function handlePublish(
     context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
 
   try {
+    // 体积写进日志：图床 8 MB 上限是按单张卡的，超大图会先在这里露出来
+    console.log(
+      '[sponsor-wall] publish',
+      ticket.username,
+      `light=${bytes.byteLength}B`,
+      `dark=${darkBytes === null ? 'none' : `${darkBytes.byteLength}B`}`,
+    )
     const uploaded = await uploadPng(
       config.token,
       bytes,
@@ -520,9 +534,15 @@ async function handlePublish(
     )
   } catch (error) {
     if (error instanceof ImageHostError) {
+      console.warn('[sponsor-wall] publish image host failed', error.status, error.message)
       return json({ message: error.message }, { status: 502, headers })
     }
-    return json({ message: '上传失败，请稍后重试' }, { status: 500, headers })
+    console.error('[sponsor-wall] publish failed', describeError(error))
+    // detail 随 500 回给页面：失败原因直接显示在错误行里，不必再翻 tail
+    return json(
+      { message: '上传失败，请稍后重试', detail: describeError(error) },
+      { status: 500, headers },
+    )
   }
 }
 

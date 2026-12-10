@@ -20,6 +20,7 @@ import { copyText } from '@/lib/clipboard'
 import GallerySection from './GallerySection'
 import { cn } from '@/lib/utils'
 import {
+  describeCause,
   fetchFeatureConfig,
   fetchMyWall,
   generateWallStream,
@@ -278,15 +279,19 @@ export default function SponsorWallPage() {
     setError(null)
     setErrorDetail(null)
     setNeedsAuthorization(false)
+    // 记下卡在哪一步：渲染失败和上传失败的原因完全不同，笼统一句话会让人无从下手
+    let failedAt: 'render' | 'encode' | 'upload' = 'render'
     try {
       const [lightPng, darkPng] = await Promise.all([
         svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'light' }),
         svgToPngBlob(wall.svg, { scale: PNG_SCALE, theme: 'dark' }),
       ])
+      failedAt = 'encode'
       const [image, darkImage] = await Promise.all([
         blobToBase64(lightPng),
         blobToBase64(darkPng),
       ])
+      failedAt = 'upload'
       const result = await publishWall({ image, darkImage, ticket: wall.ticket })
       setPublished({ ...result, sponsors: wall.sponsors })
       // 记下「这一版已经上传过」，链接从此指向它
@@ -297,7 +302,13 @@ export default function SponsorWallPage() {
         setErrorDetail(cause.detail ?? null)
         if (cause.status === 401) setNeedsAuthorization(true)
       } else {
-        setError('上传失败，请稍后重试，或先下载图片自行托管')
+        console.error('[sponsor-wall] upload failed at', failedAt, cause)
+        setError(
+          failedAt === 'upload'
+            ? '上传失败，请稍后重试，或先下载图片自行托管'
+            : '图片导出失败，请重试或改下载图片自行托管',
+        )
+        setErrorDetail(describeCause(cause))
       }
     } finally {
       setPhase('idle')

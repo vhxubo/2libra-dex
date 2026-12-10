@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import SponsorWallPage from './SponsorWallPage'
+import { svgToPngBlob } from './download'
 import type { SavedWall, SponsorWallFeatureConfig } from './types'
 
 vi.mock('./download', async (importOriginal) => {
@@ -33,6 +34,8 @@ let feature: SponsorWallFeatureConfig = {
 }
 let publishBody: unknown = null
 let publishError: Response | null = null
+/** 模拟连接被掐断：fetch 直接抛 TypeError，拿不到任何响应。 */
+let publishNetworkError: Error | null = null
 let generateError: Response | null = null
 let savedWall: SavedWall | null = null
 /** 手动推进的流式生成：测试逐段断言进度，推 done 后正常出预览。 */
@@ -124,6 +127,7 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   }
   if (url.includes('/api/sponsor-wall/publish')) {
     publishBody = JSON.parse(String(init?.body ?? '{}'))
+    if (publishNetworkError) return Promise.reject(publishNetworkError)
     if (publishError) return Promise.resolve(publishError)
     return Promise.resolve(Response.json(published))
   }
@@ -136,6 +140,7 @@ beforeEach(() => {
   sessionUser = testUser
   publishBody = null
   publishError = null
+  publishNetworkError = null
   generateError = null
   savedWall = null
   controlledStream = false
@@ -291,6 +296,29 @@ describe('SponsorWallPage', () => {
     await user.click(screen.getByRole('button', { name: '上传更新链接' }))
     expect(await screen.findByRole('button', { name: '已上传' })).toBeDisabled()
     expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
+  })
+
+  it('上传时连接中断会显示具体原因，而不是笼统一句话', async () => {
+    const user = await generate()
+    publishNetworkError = new TypeError('Failed to fetch')
+    await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
+
+    expect(await screen.findByText(/上传没有完成：连接中断或超时/)).toBeInTheDocument()
+    // 原因跟在下面一行，省得再去翻控制台
+    expect(screen.getByText(/TypeError: Failed to fetch/)).toBeInTheDocument()
+    // 没传上去：这一版还没上传，按钮可以再点
+    expect(screen.getByRole('button', { name: '上传成固定链接' })).toBeEnabled()
+  })
+
+  it('图片导出失败时提示导出失败，而不是含糊的上传失败', async () => {
+    const user = await generate()
+    vi.mocked(svgToPngBlob).mockRejectedValueOnce(new Error('导出 PNG 失败'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
+
+    expect(await screen.findByText(/图片导出失败/)).toBeInTheDocument()
+    expect(screen.getByText(/导出 PNG 失败/)).toBeInTheDocument()
+    errorSpy.mockRestore()
   })
 
   it('生成时逐段显示三阶段进度，完成后收起', async () => {

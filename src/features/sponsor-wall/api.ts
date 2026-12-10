@@ -150,13 +150,50 @@ export async function fetchGallery(): Promise<GalleryData> {
   return (await response.json()) as GalleryData
 }
 
+/** 上传最多等 3 分钟：两张 PNG 加上图床重试，比一直转圈更容易定位问题。 */
+const PUBLISH_TIMEOUT_MS = 180_000
+
+/** 把异常压成一行可读文本，随错误一起显示，省得再开控制台翻。 */
+export function describeCause(cause: unknown): string {
+  if (cause instanceof Error) {
+    const text = `${cause.name}: ${cause.message}`
+    return text.length > 200 ? `${text.slice(0, 200)}…` : text
+  }
+  return String(cause).slice(0, 200)
+}
+
 /** 上传：把浏览器栅格化好的 PNG 交给 Worker，由它提交图床并记录映射。 */
 export async function publishWall(payload: PublishPayload): Promise<WallPublish> {
-  const response = await fetch('/api/sponsor-wall/publish', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
+  // 老浏览器没有 AbortSignal.timeout，拿不到就退化成不限时（原来就是这个行为）
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(PUBLISH_TIMEOUT_MS)
+      : undefined
+  let response: Response
+  try {
+    response = await fetch('/api/sponsor-wall/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    })
+  } catch (cause) {
+    // 连接被代理掐断 / 超时 / 离线时 fetch 只抛 TypeError，不补一句原因就只剩笼统文案
+    throw new WallApiError(
+      '上传没有完成：连接中断或超时，请重试',
+      0,
+      'network',
+      describeCause(cause),
+    )
+  }
   if (!response.ok) throw await readError(response)
-  return (await response.json()) as WallPublish
+  const body = (await response.json().catch(() => null)) as WallPublish | null
+  if (body === null || typeof body.url !== 'string') {
+    throw new WallApiError(
+      '上传结果无法解析，请刷新页面确认是否已经生效',
+      response.status,
+      'bad-response',
+    )
+  }
+  return body
 }
