@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ImageHostError, uploadPng } from './imageHost'
+import { uploadPng } from './imageHost'
 
 const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 
@@ -53,21 +53,46 @@ describe('uploadPng', () => {
     await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow('图床上传失败：不允许的类型')
   })
 
-  it('返回非 JSON 时抛错', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('<html>502</html>', { status: 502 })),
+  it('返回非 JSON 且不是临时故障时直接抛错', async () => {
+    const fetchMock = vi.fn(async () => new Response('<html>bad request</html>', { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
+      '图床返回了无法解析的内容（HTTP 400）',
     )
-    await expect(uploadPng('t', bytes, 'w.png')).rejects.toBeInstanceOf(ImageHostError)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('网络异常提示稍后重试', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new Error('boom')
-      }),
+  it('522 时重试，后续成功后正常返回', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html>522</html>', { status: 522 }))
+      .mockResolvedValueOnce(
+        jsonResponse({ result: 'success', url: 'https://pic.mxpy.cn/i/ok.png' }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(uploadPng('t', bytes, 'w.png')).resolves.toMatchObject({
+      url: 'https://pic.mxpy.cn/i/ok.png',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('连续 522 后给出明确提示', async () => {
+    const fetchMock = vi.fn(async () => new Response('<html>522</html>', { status: 522 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
+      '图床暂时不可用（HTTP 522），请重试',
     )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('网络异常重试三次后提示稍后重试', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    vi.stubGlobal('fetch', fetchMock)
     await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow('无法连接图床，请稍后重试')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 })

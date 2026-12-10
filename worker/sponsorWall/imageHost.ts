@@ -13,6 +13,11 @@ const TIMEOUT_MS = 30_000
 /** 图床自身的单文件上限一般 5–10 MB，这里先卡住，避免白传一趟。 */
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
+/** 图床前面挂了 CDN，Worker 到边缘偶发超时（最常见 522）；这种错误重试通常就好。 */
+const MAX_ATTEMPTS = 3
+const RETRY_DELAYS_MS = [200, 600] as const
+const RETRYABLE_STATUSES = new Set([502, 503, 504, 520, 521, 522, 523, 524])
+
 /** 图床调用失败；status 为 0 表示网络层失败。 */
 export class ImageHostError extends Error {
   constructor(
@@ -21,6 +26,10 @@ export class ImageHostError extends Error {
   ) {
     super(message)
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export interface ImageUpload {
@@ -61,37 +70,66 @@ export async function uploadPng(
     throw new ImageHostError('图片超过 8 MB，无法上传', 413)
   }
 
-  const form = new FormData()
-  form.append('image', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
-  form.append('token', token)
+  let lastError: ImageHostError | null = null
 
-  let response: Response
-  try {
-    response = await fetch(IMAGE_API, {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
-  } catch {
-    throw new ImageHostError('无法连接图床，请稍后重试')
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const form = new FormData()
+    form.append('image', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
+    form.append('token', token)
+
+    let response: Response
+    try {
+      response = await fetch(IMAGE_API, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+    } catch {
+      lastError = new ImageHostError('无法连接图床，请稍后重试')
+      if (attempt < MAX_ATTEMPTS - 1) {
+        console.warn(
+          `[sponsor-wall] image host network error, retry ${attempt + 1}/${MAX_ATTEMPTS - 1}`,
+        )
+        await sleep(RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      throw lastError
+    }
+
+    const text = await response.text().catch(() => '')
+    let payload: ApiResponse | null
+    try {
+      payload = text === '' ? null : (JSON.parse(text) as ApiResponse)
+    } catch {
+      // 522 这类 CDN 回源超时通常只持续几秒，重试比直接报「内容无法解析」有用得多。
+      if (RETRYABLE_STATUSES.has(response.status)) {
+        lastError = new ImageHostError(
+          `图床暂时不可用（HTTP ${response.status}），请重试`,
+          response.status,
+        )
+        if (attempt < MAX_ATTEMPTS - 1) {
+          console.warn(
+            `[sponsor-wall] image host HTTP ${response.status}, retry ${attempt + 1}/${MAX_ATTEMPTS - 1}`,
+          )
+          await sleep(RETRY_DELAYS_MS[attempt])
+          continue
+        }
+        throw lastError
+      }
+      throw new ImageHostError(`图床返回了无法解析的内容（HTTP ${response.status}）`, response.status)
+    }
+
+    const url = typeof payload?.url === 'string' ? payload.url.trim() : ''
+    if (payload?.result !== 'success' || url === '' || !/^https?:\/\//.test(url)) {
+      throw new ImageHostError(failMessage(payload, response.status), response.status)
+    }
+
+    return {
+      url,
+      thumb: typeof payload.thumb === 'string' && payload.thumb !== '' ? payload.thumb : null,
+      deleteUrl: typeof payload.del === 'string' && payload.del !== '' ? payload.del : null,
+    }
   }
 
-  const text = await response.text().catch(() => '')
-  let payload: ApiResponse | null
-  try {
-    payload = text === '' ? null : (JSON.parse(text) as ApiResponse)
-  } catch {
-    throw new ImageHostError(`图床返回了无法解析的内容（HTTP ${response.status}）`, response.status)
-  }
-
-  const url = typeof payload?.url === 'string' ? payload.url.trim() : ''
-  if (payload?.result !== 'success' || url === '' || !/^https?:\/\//.test(url)) {
-    throw new ImageHostError(failMessage(payload, response.status), response.status)
-  }
-
-  return {
-    url,
-    thumb: typeof payload.thumb === 'string' && payload.thumb !== '' ? payload.thumb : null,
-    deleteUrl: typeof payload.del === 'string' && payload.del !== '' ? payload.del : null,
-  }
+  throw lastError ?? new ImageHostError('无法连接图床，请稍后重试')
 }
