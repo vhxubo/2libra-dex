@@ -32,6 +32,7 @@ let feature: SponsorWallFeatureConfig = {
   pageUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall',
 }
 let publishBody: unknown = null
+let publishError: Response | null = null
 let generateError: Response | null = null
 let savedWall: SavedWall | null = null
 /** 手动推进的流式生成：测试逐段断言进度，推 done 后正常出预览。 */
@@ -123,6 +124,7 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   }
   if (url.includes('/api/sponsor-wall/publish')) {
     publishBody = JSON.parse(String(init?.body ?? '{}'))
+    if (publishError) return Promise.resolve(publishError)
     return Promise.resolve(Response.json(published))
   }
   return Promise.reject(new Error(`unexpected fetch: ${url}`))
@@ -133,6 +135,7 @@ beforeEach(() => {
   fetchMock.mockClear()
   sessionUser = testUser
   publishBody = null
+  publishError = null
   generateError = null
   savedWall = null
   controlledStream = false
@@ -221,7 +224,9 @@ describe('SponsorWallPage', () => {
     savedWall = { ...published, sponsors: 12 }
     renderPage()
 
-    expect(await screen.findByAltText('已发布的赞助墙')).toHaveAttribute('src', published.stableUrl)
+    // 展示用地址带版本号，避免浏览器拿上一版的 60 秒缓存；复制出去仍是干净的稳定地址
+    const image = await screen.findByAltText('已发布的赞助墙')
+    expect(image.getAttribute('src')?.startsWith(`${published.stableUrl}?v=`)).toBe(true)
     expect(screen.getByRole('button', { name: '重新生成' })).toBeInTheDocument()
     expect(screen.getByText(published.stableUrl)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '图片地址' })).toBeInTheDocument()
@@ -250,6 +255,42 @@ describe('SponsorWallPage', () => {
     expect(await screen.findByRole('button', { name: '已上传' })).toBeDisabled()
     expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
     expect(publishBody).toMatchObject({ ticket: 'ticket-1' })
+  })
+
+  it('重新生成失败时不会把已上传的预览误标成上一版', async () => {
+    const user = await generate()
+    await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
+    await screen.findByRole('button', { name: '已上传' })
+
+    // 冷却 / 网络失败：这一版其实早就上传过了，提示必须原样保持「已上传」
+    generateError = Response.json({ message: '操作太频繁了，请 4 秒后再试' }, { status: 429 })
+    await user.click(screen.getByRole('button', { name: '重新生成' }))
+
+    expect(await screen.findByText(/操作太频繁了/)).toBeInTheDocument()
+    expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '已上传' })).toBeDisabled()
+  })
+
+  it('上传失败后再传成功，仍会把链接换成最新一版', async () => {
+    savedWall = { ...published, sponsors: 12 }
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByAltText('已发布的赞助墙')
+
+    await user.click(screen.getByRole('button', { name: '重新生成' }))
+    fireEvent.load(await screen.findByAltText('赞助墙预览'))
+
+    publishError = Response.json({ message: '操作太频繁了，请 8 秒后再试' }, { status: 429 })
+    await user.click(screen.getByRole('button', { name: '上传更新链接' }))
+    expect(await screen.findByText(/操作太频繁了/)).toBeInTheDocument()
+    // 失败时链接确实还指着上一版，提示保留
+    expect(screen.getByText(/下方链接仍指向上一版/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传更新链接' })).toBeEnabled()
+
+    publishError = null
+    await user.click(screen.getByRole('button', { name: '上传更新链接' }))
+    expect(await screen.findByRole('button', { name: '已上传' })).toBeDisabled()
+    expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
   })
 
   it('生成时逐段显示三阶段进度，完成后收起', async () => {
@@ -350,7 +391,8 @@ describe('SponsorWallPage', () => {
     savedWall = { ...published, sponsors: 12, stableUrl: null }
     renderPage()
 
-    expect(await screen.findByAltText('已发布的赞助墙')).toHaveAttribute('src', published.url)
+    const image = await screen.findByAltText('已发布的赞助墙')
+    expect(image.getAttribute('src')?.startsWith(`${published.url}?v=`)).toBe(true)
     expect(screen.getByText(`![2libra 赞助者墙](${published.url})`)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制图片链接' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Markdown（主题自适应）' })).not.toBeInTheDocument()

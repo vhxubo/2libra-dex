@@ -48,6 +48,19 @@ function markdownImage(url: string): string {
   return `![2libra 赞助者墙](${url})`
 }
 
+/**
+ * 展示用缓存版本号：图床地址每次上传都不同，拿它算个短哈希。
+ * 稳定地址的响应带 `max-age=60`，重新上传后浏览器可能还在用旧缓存，
+ * 加一个只在展示时生效的 `?v=` 就能立刻看到新图（复制出去仍是干净的稳定地址）。
+ */
+function cacheBustTag(publish: WallPublish): string {
+  let hash = 0
+  for (let index = 0; index < publish.url.length; index += 1) {
+    hash = (Math.imul(hash, 31) + publish.url.charCodeAt(index)) | 0
+  }
+  return Math.abs(hash).toString(36)
+}
+
 function imageMarkup(url: string, width: number, themed: boolean): string {
   const image = `<img src="${themed ? `${url}?theme=light` : url}" alt="2libra 赞助者墙" width="${width}" />`
   if (!themed) return image
@@ -161,8 +174,12 @@ export default function SponsorWallPage() {
   const [saved, setSaved] = useState<SavedWall | null>(null)
   /** 本次会话刚上传的结果，优先于旧记录展示。 */
   const [published, setPublished] = useState<WallPublish | null>(null)
-  /** 当前预览是否已经上传过；重新生成后旧链接暂时还有效，要提示用户更新。 */
-  const [uploadedCurrent, setUploadedCurrent] = useState(true)
+  /**
+   * 已经上传成功的那一版预览。
+   * 用对象引用判断「链接是不是指向当前这张」：重新生成成功才会换成新对象，
+   * 生成失败时旧对象原样留着，也就不会把一张其实已经上传的图误标成上一版。
+   */
+  const [uploadedWall, setUploadedWall] = useState<WallPreview | null>(null)
   const [previewReady, setPreviewReady] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const [downloading, setDownloading] = useState(false)
@@ -199,7 +216,7 @@ export default function SponsorWallPage() {
         setSaved(next)
         setPublished(null)
         setWall(null)
-        setUploadedCurrent(true)
+        setUploadedWall(null)
         setPreviewReady(false)
       })
       .catch(() => undefined)
@@ -235,9 +252,8 @@ export default function SponsorWallPage() {
     setNeedsAuthorization(false)
     setDownloadError(null)
     setPreviewReady(false)
-    // 旧链接先留着，等新图上传后才切换
-    setUploadedCurrent(false)
     try {
+      // 旧链接先留着：等新图真的生成出来，才会因为换了预览对象而提示「指向上一版」
       setWall(await generateWallStream(setProgress))
     } catch (cause) {
       if (cause instanceof WallApiError) {
@@ -273,7 +289,8 @@ export default function SponsorWallPage() {
       ])
       const result = await publishWall({ image, darkImage, ticket: wall.ticket })
       setPublished({ ...result, sponsors: wall.sponsors })
-      setUploadedCurrent(true)
+      // 记下「这一版已经上传过」，链接从此指向它
+      setUploadedWall(wall)
     } catch (cause) {
       if (cause instanceof WallApiError) {
         setError(cause.message)
@@ -384,7 +401,14 @@ export default function SponsorWallPage() {
   const activePublish = published ?? saved
   const link = activePublish === null ? null : (activePublish.stableUrl ?? activePublish.url)
   const hasStableLink = activePublish?.stableUrl != null
-  const linkIsStale = wall !== null && activePublish !== null && !uploadedCurrent
+  /** 当前预览就是已经上传的那一版（同一个对象引用）。 */
+  const uploadCurrent = wall !== null && uploadedWall === wall
+  const linkIsStale = wall !== null && activePublish !== null && !uploadCurrent
+  /** 展示用的地址带上版本号，避免浏览器把上一版的 60 秒缓存当成新图。 */
+  const displaySrc =
+    link === null || activePublish === null
+      ? undefined
+      : `${link}${link.includes('?') ? '&' : '?'}v=${cacheBustTag(activePublish)}`
   const embed = link === null ? '' : imageMarkup(link, feature.width, hasStableLink)
   const markdown = link !== null && !hasStableLink ? markdownImage(link) : embed
   /** 最简单的一行式图片链接：稳定地址自带深浅色适配，贴到 README / 博客即可。 */
@@ -557,7 +581,7 @@ export default function SponsorWallPage() {
             <div ref={resultRef} className="space-y-4">
               <div className="overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
                 <img
-                  src={link ?? undefined}
+                  src={displaySrc}
                   alt="已发布的赞助墙"
                   className="mx-auto block h-auto w-full max-w-full rounded-lg"
                 />
@@ -638,7 +662,7 @@ export default function SponsorWallPage() {
                   variant="outline"
                   className="gap-2"
                   disabled={
-                    !actionsReady || (published !== null && uploadedCurrent) || wall.ticket === ''
+                    !actionsReady || (published !== null && uploadCurrent) || wall.ticket === ''
                   }
                   title={
                     wall.ticket === ''
@@ -656,7 +680,7 @@ export default function SponsorWallPage() {
                   )}
                   {phase === 'uploading'
                     ? '正在上传…'
-                    : published !== null && uploadedCurrent
+                    : published !== null && uploadCurrent
                       ? '已上传'
                       : activePublish === null
                         ? '上传成固定链接'

@@ -12,7 +12,7 @@
  */
 import { openSessionAccessToken, SessionAuthError, type SessionTokenContext } from '../authorized'
 import { parseOAuthClientConfig } from '../oauth'
-import { clearedSessionCookie, type SessionUser } from '../session'
+import { clearedSessionCookie } from '../session'
 import {
   parseSponsorWallConfig,
   WALL_MAX_SPONSORS,
@@ -38,8 +38,12 @@ export interface SponsorWallRouteEnv extends SponsorWallEnv {
   OAUTH_REDIRECT_URI?: string
 }
 
-/** 上传冷却：只防手滑连点，不做严格限流。 */
-const PUBLISH_COOLDOWN_SECONDS = 30
+/**
+ * 上传冷却：只防手滑连点，不做严格限流。
+ * 键里带上「本次生成凭据」的指纹，于是同一张图不能连传两次，
+ * 但重新生成后马上就能再传——不然「重新生成 → 上传更新链接」会被自己的冷却挡住。
+ */
+const PUBLISH_COOLDOWN_SECONDS = 10
 /** 生成只读上游，留一个很短的间隔避免连点重复扫流水。 */
 const GENERATE_COOLDOWN_SECONDS = 5
 /** base64 文本长度上限（8 MB 原始字节约 10.7 M 字符）。 */
@@ -180,7 +184,11 @@ async function handleGenerate(
     return json({ message: '会话校验失败' }, { status: 500 })
   }
 
-  const cooling = await checkCooldown(env, context.user, 'generate', GENERATE_COOLDOWN_SECONDS)
+  const cooling = await checkCooldown(
+    env,
+    `generate:${context.user.id}`,
+    GENERATE_COOLDOWN_SECONDS,
+  )
   if (cooling !== null) return json({ message: cooling }, { status: 429 })
 
   const headers =
@@ -278,7 +286,11 @@ async function handleGenerateStream(
     return json({ message: '会话校验失败' }, { status: 500 })
   }
 
-  const cooling = await checkCooldown(env, context.user, 'generate', GENERATE_COOLDOWN_SECONDS)
+  const cooling = await checkCooldown(
+    env,
+    `generate:${context.user.id}`,
+    GENERATE_COOLDOWN_SECONDS,
+  )
   if (cooling !== null) return json({ message: cooling }, { status: 429 })
 
   const initialCookie =
@@ -411,6 +423,19 @@ function uploadFilename(username: string, updatedAt: string, suffix = ''): strin
   return `sponsor-wall-${userSlug(username)}-${stamp}${suffix}.png`
 }
 
+/**
+ * 凭据指纹（FNV-1a）：每次生成签的票据都不同，拿它区分「这一版图」。
+ * 冷却按它记时，同一版重复上传会被挡，重新生成后的新票据不受上一版影响。
+ */
+function ticketFingerprint(ticket: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < ticket.length; index += 1) {
+    hash ^= ticket.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
+}
+
 async function handlePublish(
   request: Request,
   env: SponsorWallRouteEnv,
@@ -447,7 +472,11 @@ async function handlePublish(
     return json({ message: '上传凭据与当前账号不匹配，请重新生成' }, { status: 403 })
   }
 
-  const cooling = await checkCooldown(env, context.user, 'publish', PUBLISH_COOLDOWN_SECONDS)
+  const cooling = await checkCooldown(
+    env,
+    `publish:${context.user.id}:${ticketFingerprint(body.ticket)}`,
+    PUBLISH_COOLDOWN_SECONDS,
+  )
   if (cooling !== null) return json({ message: cooling }, { status: 429 })
 
   const headers =
@@ -644,14 +673,13 @@ function fetchWallImage(url: string): Promise<Response> {
 /** KV 存在时做一个短冷却；没绑定 KV 就不拦（部署成本优先）。 */
 async function checkCooldown(
   env: SponsorWallRouteEnv,
-  user: SessionUser,
-  scope: 'generate' | 'publish',
+  key: string,
   seconds: number,
 ): Promise<string | null> {
   const kv = env.SPONSOR_WALL_KV
   if (kv === undefined) return null
-  const key = `wall:cooldown:${scope}:${user.id}`
-  const existing = await kv.get(key).catch(() => null)
+  const kvKey = `wall:cooldown:${key}`
+  const existing = await kv.get(kvKey).catch(() => null)
   if (existing !== null && existing !== '') {
     const startedAt = Number(existing)
     const elapsed = Number.isFinite(startedAt)
@@ -660,6 +688,6 @@ async function checkCooldown(
     const wait = Math.max(1, seconds - elapsed)
     return `操作太频繁了，请 ${wait} 秒后再试`
   }
-  await kv.put(key, String(Date.now()), { expirationTtl: seconds }).catch(() => undefined)
+  await kv.put(kvKey, String(Date.now()), { expirationTtl: seconds }).catch(() => undefined)
   return null
 }

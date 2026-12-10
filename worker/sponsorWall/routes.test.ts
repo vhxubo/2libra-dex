@@ -484,6 +484,47 @@ describe('POST /api/sponsor-wall/publish', () => {
     })
   })
 
+  it('同一版连传会被冷却挡住，重新生成后立刻能再传', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ result: 'success', code: 200, url: IMAGE_URL })),
+    )
+    const kv = memoryKv()
+    const env = { ...baseEnv, SPONSOR_WALL_IMAGE_TOKEN: 'img-token', SPONSOR_WALL_KV: kv }
+    const cookie = await sessionCookie()
+    const first = await ticketFor()
+    // 重新生成会签一张新凭据（时间不同 → 指纹不同）
+    const second = await signTicket(SECRET, {
+      username: 'vhxubo',
+      updatedAt: '2026-12-09 12:05',
+      sponsors: 4,
+    })
+
+    const initial = await worker.fetch(
+      post('/api/sponsor-wall/publish', { image: PNG_BASE64, ticket: first }, cookie),
+      env,
+    )
+    expect(initial.status).toBe(200)
+
+    // 手滑连点同一版：冷却挡住
+    const duplicated = await worker.fetch(
+      post('/api/sponsor-wall/publish', { image: PNG_BASE64, ticket: first }, cookie),
+      env,
+    )
+    expect(duplicated.status).toBe(429)
+
+    // 「重新生成 → 上传更新链接」不该被上一版的冷却牵连
+    const updated = await worker.fetch(
+      post('/api/sponsor-wall/publish', { image: PNG_BASE64, ticket: second }, cookie),
+      env,
+    )
+    expect(updated.status).toBe(200)
+    expect(JSON.parse(kv.store.get(latestKey('vhxubo')) ?? '{}')).toMatchObject({
+      updatedAt: '2026-12-09 12:05',
+      sponsors: 4,
+    })
+  })
+
   it('提交浅/深两张 PNG → 图床各存一张 → KV 记录两个地址', async () => {
     const formBodies: FormData[] = []
     vi.stubGlobal(
