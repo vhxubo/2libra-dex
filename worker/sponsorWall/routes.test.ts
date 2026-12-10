@@ -359,6 +359,70 @@ describe('POST /api/sponsor-wall/generate', () => {
   })
 })
 
+describe('POST /api/sponsor-wall/generate/stream', () => {
+  /** 把 SSE 流拆成 { event, data } 列表。 */
+  async function readEvents(res: Response): Promise<Array<{ event: string; data: Record<string, unknown> }>> {
+    const text = await res.text()
+    return text
+      .split('\n\n')
+      .filter((block) => block.trim() !== '')
+      .map((block) => {
+        const event = block.match(/^event: (.+)$/m)?.[1] ?? ''
+        const raw = block.match(/^data: (.+)$/m)?.[1] ?? '{}'
+        return { event, data: JSON.parse(raw) as Record<string, unknown> }
+      })
+  }
+
+  it('依次推送三段 progress，最后 done 带完整结果', async () => {
+    stubUpstream()
+    const res = await worker.fetch(
+      post('/api/sponsor-wall/generate/stream', {}, await sessionCookie()),
+      baseEnv,
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    expect(res.headers.get('x-accel-buffering')).toBe('no')
+
+    const events = await readEvents(res)
+    expect(events.map((e) => e.event)).toEqual(['progress', 'progress', 'progress', 'done'])
+    expect(events.map((e) => e.data.stage)).toEqual(['scan', 'avatars', 'render', undefined])
+    const done = events[3]?.data
+    expect(done?.username).toBe('vhxubo')
+    expect(done?.svg).toContain('<svg')
+    expect(done?.footerUrl).toBe('https://2libra-dex.vhxubo.com/sponsor-wall')
+    expect(done?.ticket).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
+  })
+
+  it('没有会话时按普通 401 返回，不开流', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await worker.fetch(post('/api/sponsor-wall/generate/stream', {}), baseEnv)
+    expect(res.status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('生成中途 502 时流内发 error 事件，带 status', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input.includes('/me/notifications')) {
+          return jsonResponse({ c: 503, m: 'upstream down' }, 503)
+        }
+        return new Response(null)
+      }),
+    )
+    const res = await worker.fetch(
+      post('/api/sponsor-wall/generate/stream', {}, await sessionCookie()),
+      baseEnv,
+    )
+    expect(res.status).toBe(200)
+    const events = await readEvents(res)
+    const error = events.find((e) => e.event === 'error')
+    expect(error?.data.status).toBe(502)
+    expect(typeof error?.data.message).toBe('string')
+  })
+})
+
 describe('POST /api/sponsor-wall/publish', () => {
   it('没配图床密钥时 503', async () => {
     const res = await worker.fetch(

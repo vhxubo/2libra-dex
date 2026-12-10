@@ -6,6 +6,7 @@ import type {
   SponsorWallFeatureConfig,
   WallPreview,
   WallPublish,
+  WallStage,
 } from './types'
 
 export class WallApiError extends Error {
@@ -59,6 +60,87 @@ export async function generateWall(): Promise<WallPreview> {
   })
   if (!response.ok) throw await readError(response)
   return (await response.json()) as WallPreview
+}
+
+/**
+ * 流式生成：与 /generate 共用校验与冷却，但边做边推三段进度。
+ * 进度事件只更状态；done 事件带完整结果（形状与一次性接口一致）。
+ * 流中途失败时服务端发 error 事件，这里还原成 WallApiError，页面原有错误分支照常工作。
+ */
+export async function generateWallStream(
+  onProgress: (stage: WallStage) => void,
+): Promise<WallPreview> {
+  const response = await fetch('/api/sponsor-wall/generate/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    cache: 'no-store',
+  })
+  if (!response.ok) throw await readError(response)
+  if (response.body === null) throw new Error('流式响应不可用')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result: WallPreview | null = null
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      // 一个 SSE 事件可能被切在两块之间，攒到空行再解析
+      buffer += decoder.decode(value, { stream: true })
+      let split = buffer.indexOf('\n\n')
+      while (split !== -1) {
+        const raw = buffer.slice(0, split)
+        buffer = buffer.slice(split + 2)
+        const event = parseSseEvent(raw)
+        if (event !== null) {
+          if (event.event === 'progress') {
+            const stage = (event.data as { stage?: unknown })?.stage
+            if (stage === 'scan' || stage === 'avatars' || stage === 'render') {
+              onProgress(stage)
+            }
+          } else if (event.event === 'done') {
+            result = event.data as WallPreview
+          } else if (event.event === 'error') {
+            throw parseStreamError(event.data)
+          }
+        }
+        split = buffer.indexOf('\n\n')
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (result === null) throw new Error('生成中断，没有收到结果')
+  return result
+}
+
+/** 解析单个 SSE 事件块：event 名 + JSON data；事件可以是多行的。 */
+function parseSseEvent(raw: string): { event: string; data: unknown } | null {
+  let event = ''
+  const dataLines: string[] = []
+  for (const line of raw.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+  }
+  if (event === '' || dataLines.length === 0) return null
+  try {
+    return { event, data: JSON.parse(dataLines.join('\n')) }
+  } catch {
+    return null
+  }
+}
+
+function parseStreamError(data: unknown): WallApiError {
+  const body = (data ?? {}) as { message?: unknown; code?: unknown; detail?: unknown; status?: unknown }
+  const message = typeof body.message === 'string' ? body.message : '生成失败'
+  const code = typeof body.code === 'string' ? body.code : undefined
+  const detail = typeof body.detail === 'string' ? body.detail : undefined
+  const status = typeof body.status === 'number' ? body.status : 500
+  return new WallApiError(message, status, code, detail)
 }
 
 /** 大家的墙：已上传的人数与列表，公开可读，不依赖登录。 */

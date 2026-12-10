@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
@@ -34,6 +34,30 @@ let feature: SponsorWallFeatureConfig = {
 let publishBody: unknown = null
 let generateError: Response | null = null
 let savedWall: SavedWall | null = null
+/** 手动推进的流式生成：测试逐段断言进度，推 done 后正常出预览。 */
+let streamController: ReadableStreamDefaultController<Uint8Array> | null = null
+let controlledStream = false
+
+/** 把一段 SSE 事件写进手动流。 */
+function pushSse(event: string, data: unknown): void {
+  const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+  streamController?.enqueue(new TextEncoder().encode(chunk))
+}
+
+/** 一次性推完的完整 SSE 响应，给不关心中间进度的用例。 */
+function ssePreviewResponse(): Response {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const stage of ['scan', 'avatars', 'render']) {
+        controller.enqueue(encoder.encode(`event: progress\ndata: ${JSON.stringify({ stage })}\n\n`))
+      }
+      controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify(preview)}\n\n`))
+      controller.close()
+    },
+  })
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+}
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240"><rect class="card"/></svg>'
@@ -84,6 +108,16 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   if (url.includes('/api/sponsor-wall/gallery')) {
     return Promise.resolve(Response.json({ count: 0, walls: [] }))
   }
+  if (url.includes('/api/sponsor-wall/generate/stream')) {
+    if (generateError) return Promise.resolve(generateError)
+    if (!controlledStream) return Promise.resolve(ssePreviewResponse())
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller
+      },
+    })
+    return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+  }
   if (url.includes('/api/sponsor-wall/generate')) {
     return Promise.resolve(generateError ?? Response.json(preview))
   }
@@ -101,6 +135,8 @@ beforeEach(() => {
   publishBody = null
   generateError = null
   savedWall = null
+  controlledStream = false
+  streamController = null
   feature = {
     enabled: true,
     uploadEnabled: true,
@@ -214,6 +250,39 @@ describe('SponsorWallPage', () => {
     expect(await screen.findByRole('button', { name: '已上传' })).toBeDisabled()
     expect(screen.queryByText(/下方链接仍指向上一版/)).not.toBeInTheDocument()
     expect(publishBody).toMatchObject({ ticket: 'ticket-1' })
+  })
+
+  it('生成时逐段显示三阶段进度，完成后收起', async () => {
+    controlledStream = true
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: '生成赞助墙' }))
+
+    // 三段步骤一出现，第一段「扫描打赏通知」处于进行中
+    const steps = await screen.findAllByRole('listitem')
+    const scan = steps.find((li) => li.textContent?.includes('扫描打赏通知'))
+    expect(scan).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByText('加载头像')).toBeInTheDocument()
+    expect(screen.getByText('渲染图片')).toBeInTheDocument()
+
+    // 服务端推到头像阶段后，进行中标记跟着走
+    await act(async () => {
+      pushSse('progress', { stage: 'avatars' })
+    })
+    expect(scan).not.toHaveAttribute('aria-current', 'step')
+    const avatars = screen
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('加载头像'))
+    expect(avatars).toHaveAttribute('aria-current', 'step')
+
+    // done 事件带结果：预览出现，进度整体收起
+    await act(async () => {
+      pushSse('progress', { stage: 'render' })
+      pushSse('done', preview)
+      streamController?.close()
+    })
+    expect(await screen.findByAltText('赞助墙预览')).toBeInTheDocument()
+    expect(screen.queryByText('扫描打赏通知')).not.toBeInTheDocument()
   })
 
   it('生成后可以下载，并展示左下角路径与更新时间', async () => {

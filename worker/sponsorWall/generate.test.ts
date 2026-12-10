@@ -130,6 +130,18 @@ describe('buildWall', () => {
     expect(built.avatars).toMatchObject({ total: 2, loaded: 1, placeholder: 1, reasons: {} })
   })
 
+  it('按顺序回调 scan → avatars → render 三个阶段', async () => {
+    stubFetch()
+    const stages: string[] = []
+    await buildWall({
+      env: {} as SponsorWallEnv,
+      user,
+      accessToken: 'token',
+      onProgress: (stage) => stages.push(stage),
+    })
+    expect(stages).toEqual(['scan', 'avatars', 'render'])
+  })
+
   it('401 时抛错，交给上层刷新令牌重试', async () => {
     vi.stubGlobal(
       'fetch',

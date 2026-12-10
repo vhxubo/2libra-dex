@@ -29,6 +29,7 @@ import { parseStableImagePath, stableImagePath, stableImageUrl, userSlug } from 
 import { WallScopeError, WallUnauthorizedError, WallUnavailableError } from './sponsors'
 import { signTicket, verifyTicket } from './ticket'
 import { buildThemeSvg, parsePngSize } from './themeSvg'
+import type { WallStage } from './types'
 
 export interface SponsorWallRouteEnv extends SponsorWallEnv {
   AUTH_SESSION_KEY?: string
@@ -97,6 +98,9 @@ export async function handleSponsorWallRequest(
   if (route === 'GET /api/sponsor-wall/mine') return handleMine(request, env, secret)
   if (route === 'POST /api/sponsor-wall/generate') {
     return handleGenerate(request, env, secret)
+  }
+  if (route === 'POST /api/sponsor-wall/generate/stream') {
+    return handleGenerateStream(request, env, secret)
   }
   if (route === 'POST /api/sponsor-wall/publish') {
     if (config === null) return json({ message: '图床尚未配置，可先下载图片' }, { status: 503 })
@@ -249,6 +253,129 @@ async function handleGenerate(
       { message: '赞助墙生成失败，请稍后重试', detail: describeError(error) },
       { status: 500, headers },
     )
+  }
+}
+
+/**
+ * 流式生成：与 /generate 同样校验会话、走冷却，但用 SSE 把三段进度边做边推。
+ * HTTP 头在流启动前就发出，之后的失败只能走流内 error 事件（带上 status / code，
+ * 前端据此复用原来的「重新授权」判断）。
+ *
+ * 令牌在 openSessionAccessToken 阶段过期会先刷新，轮换 cookie 能随响应头带回；
+ * 生成中途的 401 不再隐式重试——SSE 头已发出，新 cookie 没法回传，直接让前端
+ * 引导重新登录比「这次成功、下次悄悄掉线」更可预期。
+ */
+async function handleGenerateStream(
+  request: Request,
+  env: SponsorWallRouteEnv,
+  secret: string,
+): Promise<Response> {
+  let context: SessionTokenContext
+  try {
+    context = await openSessionAccessToken(request, secret, parseOAuthClientConfig(env))
+  } catch (error) {
+    if (error instanceof SessionAuthError) return sessionErrorResponse(error, null)
+    return json({ message: '会话校验失败' }, { status: 500 })
+  }
+
+  const cooling = await checkCooldown(env, context.user, 'generate', GENERATE_COOLDOWN_SECONDS)
+  if (cooling !== null) return json({ message: cooling }, { status: 429 })
+
+  const initialCookie =
+    context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown): void => {
+        controller.enqueue(
+          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+        )
+      }
+      try {
+        const built = await buildWall({
+          env,
+          user: context.user,
+          accessToken: context.accessToken,
+          onProgress: (stage) => send('progress', { stage } satisfies { stage: WallStage }),
+        })
+
+        // 凭据签发失败不该拖累生成：回空凭据，前端据此关掉上传入口
+        let ticket = ''
+        try {
+          ticket = await signTicket(secret, {
+            username: built.username,
+            updatedAt: built.updatedAt,
+            sponsors: built.sponsors,
+          })
+        } catch (error) {
+          console.error('[sponsor-wall] ticket signing failed', error)
+        }
+
+        send('done', {
+          username: built.username,
+          svg: built.svg,
+          sponsors: built.sponsors,
+          stats: built.stats,
+          avatars: built.avatars,
+          updatedAt: built.updatedAt,
+          footerUrl: built.footerUrl,
+          ticket,
+        })
+      } catch (error) {
+        const payload = streamErrorPayload(error)
+        if (payload.consoleError !== null) console.error(payload.consoleError, error)
+        send('error', payload.body)
+      } finally {
+        controller.close()
+      }
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      // 别让中间层攒着整段流，否则进度事件会一起到达，失去意义
+      'X-Accel-Buffering': 'no',
+      ...initialCookie,
+    },
+  })
+}
+
+/** 生成失败 → SSE error 事件的载荷；status / code 与一次性接口保持一致。 */
+function streamErrorPayload(error: unknown): {
+  body: { message: string; code?: string; detail?: string; status: number }
+  consoleError: string | null
+} {
+  if (error instanceof SessionAuthError) {
+    return { body: { message: error.message, status: error.status }, consoleError: null }
+  }
+  if (error instanceof WallScopeError) {
+    return {
+      body: {
+        message: '2libra 授权缺少读取通知的权限，请重新授权',
+        code: 'insufficient_scope',
+        status: 403,
+      },
+      consoleError: null,
+    }
+  }
+  if (error instanceof WallUnauthorizedError) {
+    return {
+      body: { message: '2libra 登录态已过期，请重新登录', status: 401 },
+      consoleError: null,
+    }
+  }
+  if (error instanceof WallUnavailableError) {
+    return { body: { message: error.message, status: 502 }, consoleError: null }
+  }
+  return {
+    body: {
+      message: '赞助墙生成失败，请稍后重试',
+      detail: describeError(error),
+      status: 500,
+    },
+    consoleError: '[sponsor-wall] stream generate failed',
   }
 }
 

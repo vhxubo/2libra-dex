@@ -1,5 +1,8 @@
 /** 赞助墙接口的数据形状，与 worker/sponsorWall 的响应保持一致。 */
 
+/** 生成阶段：流式接口依次回传 scan → avatars → render。 */
+export type WallStage = 'scan' | 'avatars' | 'render'
+
 export interface SponsorWallFeatureConfig {
   /** 功能是否可用（登录已配置）。生成与下载不依赖图床。 */
   enabled: boolean

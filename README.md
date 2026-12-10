@@ -161,7 +161,7 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 2. 稳定地址把两张 PNG 读回来,内嵌成一张 SVG(两层 `<image>` + `@media (prefers-color-scheme: dark)`),浏览器按阅读器主题选一张;
 3. SVG 作为 `<img>` 加载时拿不到外部资源,所以两张 PNG 必须以 `data:` URI 内嵌 —— 这也是「结合图床但只给一个链接」的关键。
 
-客户端缓存 60 秒。Worker 先读 KV 的最新映射，再按用户名、图床地址和更新时间查 Cloudflare 边缘缓存。最终 SVG 或 PNG 在边缘可缓存 24 小时。未命中时并行拉取深浅两张图，显式主题只拉取对应 PNG。旧记录只有一张图时仍返回该图。GitHub 的图片代理有自己的缓存，换图后可能几小时才刷新。
+客户端缓存 60 秒。Worker 先读 KV 的最新映射，再按用户名、图床地址和更新时间查 Cloudflare 边缘缓存。最终 SVG 或 PNG 在边缘可缓存 24 小时。未命中时并行拉取深浅两张图，显式主题只拉取对应 PNG。旧记录只有一张图时仍返回该图。把图片嵌到第三方图库 / 平台时，对方通常有自己的图片缓存，换图后多久刷新取决于该平台，可能要等几分钟到几小时。
 
 ### 生成链路
 
@@ -171,6 +171,8 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 4. 按这张墙的实际金额区间自动切档(见下),输出单文件 SVG,深浅色靠 `prefers-color-scheme` 自动切换,页脚固定为左下线上路径 + 右下更新时间;上传时再由浏览器分别导出浅/深两张 PNG 存进图床;
 5. 没有可用头像的人(上游 `avatar_url` 为空,或缩放后仍超 120 KB、下载失败)画 jdenticon 默认头像:图案由用户名哈希得到,同一个人每次生成都一致,内联成 `<g>` 路径而不是 `<image>`,只多几百字节;
 6. SVG 直接回给页面(预览 + 下载)。头像全部内联在 SVG 里,所以拿到响应时图片已经是完整的,前端等 `<img>` 渲染完才放开下载与上传。
+
+生成要十几秒,页面用 `POST /api/sponsor-wall/generate/stream` 的 SSE 流显示三阶段进度:进入「扫描通知 / 加载头像 / 渲染」各推一条 `progress`,当前段转圈、已完成打勾,最后 `done` 带完整结果。一次性接口 `/generate` 原样保留给老客户端;进度流只在 `buildWall` 的三个阶段边界回调,不改生成逻辑。首帧未到时页面先按「扫描通知」进行中显示。SSE 响应头在流启动前就发出,中途失败的 `error` 事件带 `status` / `code`,页面据此复用原来的「重新授权」判断(会在流启动前刷新的令牌,轮换 cookie 随响应头带回)。
 
 ### 档位怎么切(`planTiers`)
 
@@ -201,7 +203,8 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 | `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
 | `GET` | `/api/sponsor-wall/gallery` | 公开,无需登录:`{ count, walls: [{ username, thumb, stableUrl, sponsors, updatedAt }] }`;统计已上传赞助墙的人数,客户端缓存 60 秒 |
 | `GET` | `/api/sponsor-wall/mine` | 需登录,返回 `{ wall: null }` 或 `{ wall: { url, thumb, darkUrl, updatedAt, sponsors, stableUrl, stablePath } }`;只按当前会话用户名查 KV,不重新生成 |
-| `POST` | `/api/sponsor-wall/generate` | 无需请求体,返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
+| `POST` | `/api/sponsor-wall/generate` | 无需请求体,一次性返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
+| `POST` | `/api/sponsor-wall/generate/stream` | 流式版（SSE）：依次推 `progress` 事件 `{"stage":"scan"/"avatars"/"render"}`,最后 `done` 带与上条同形的结果,或 `error` 带 `{ message, code?, detail?, status }`。页面用它显示三阶段进度;会话/冷却失败仍在流启动前按普通 JSON 回 401/429 |
 | `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),返回图床直链、深色直链(如有)与稳定地址 |
 | `GET` | `/sponsor-wall/image/<用户名>.svg` | 有深浅两张图时返回主题自适应 SVG。带 `?theme=light` 或 `?theme=dark` 时直接返回对应 PNG。旧记录只有一张图时返回该 PNG，没映射时返回 404。 |
 
@@ -235,7 +238,7 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 
 - **子请求预算**:单次生成约 `页数 + 人数 + 4` 次子请求。免费套餐 50 次只够小墙(约 4 页、10 人);默认 40 页 + 60 人约 104 次,仍然需要 Workers Paid(1000 次)与更长的 CPU 时间。
 - **PNG 由浏览器导出**:服务端只产出 SVG。Worker 里没有 sharp,resvg-wasm 又要额外塞一份中文字体(数 MB),超出体积预算;浏览器自带字体与渲染器,导出 2 倍图更省事。PNG 固定浅色(公众号 / 知乎这类平台不吃深色),要深色请下载 SVG。
-- **稳定地址缓存 1 分钟**:自己域名下最多晚 1 分钟;GitHub 的图片代理缓存更久,刚换图可能还看到旧版。
+- **稳定地址缓存 1 分钟**:自己域名下最多晚 1 分钟;嵌入图片的第三方图库 / 平台可能有自己的缓存,刚换图可能还看到旧版,刷新延迟取决于该平台。
 - **头像回查失败不影响出图**:查不到就退回流水快照,再失败画 jdenticon 默认头像(由用户名生成的图案)。
 
 ### 故障排查
@@ -267,7 +270,7 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
   sponsorWall/           # 赞助墙:服务端生成 SVG,上传走 EasyImages 图床
     routes.ts            # /api/sponsor-wall/* 路由、稳定地址、会话校验与冷却
-    generate.ts          # 生成编排:扫流水 → 补头像 → 内联头像 → 渲染 SVG
+    generate.ts          # 生成编排:扫流水 → 补头像 → 内联头像 → 渲染 SVG(三阶段边界回调进度)
     sponsors.ts          # 收到的打赏通知(`type=get_reward`)翻页聚合
     avatars.ts           # 头像走 2libra 图片缩放(动图取首帧)后内联成 data URI(带可选 KV 缓存)
     identicon.ts         # 无头像时用 jdenticon 按用户名生成默认头像(内联成 <g>,不额外发请求)

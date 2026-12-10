@@ -19,13 +19,20 @@ import { useAuth } from '@/features/auth/AuthContext'
 import { copyText } from '@/lib/clipboard'
 import GallerySection from './GallerySection'
 import { cn } from '@/lib/utils'
-import { fetchFeatureConfig, fetchMyWall, generateWall, publishWall, WallApiError } from './api'
+import {
+  fetchFeatureConfig,
+  fetchMyWall,
+  generateWallStream,
+  publishWall,
+  WallApiError,
+} from './api'
 import { saveBlob, saveSvg, svgToPngBlob } from './download'
 import type {
   SavedWall,
   SponsorWallFeatureConfig,
   WallPreview,
   WallPublish,
+  WallStage,
 } from './types'
 
 /** PNG 导出倍率：800 → 1600px 宽，贴公众号 / 知乎也够清楚。 */
@@ -88,10 +95,64 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   )
 }
 
+/** 三段进度对应的展示文案，顺序与服务端回传一致。 */
+const PROGRESS_STEPS: Array<{ stage: WallStage; label: string }> = [
+  { stage: 'scan', label: '扫描打赏通知' },
+  { stage: 'avatars', label: '加载头像' },
+  { stage: 'render', label: '渲染图片' },
+]
+
+/** 流式生成的三阶段指示：当前阶段转圈，已完成打勾，未开始置灰。 */
+function ProgressSteps({ current }: { current: WallStage | null }) {
+  // 首帧还没收到服务端事件时，先按第一段进行中显示，避免出现「三段全灰」的空窗
+  const found = current === null ? -1 : PROGRESS_STEPS.findIndex((s) => s.stage === current)
+  const currentIndex = found === -1 ? 0 : found
+  return (
+    <ol role="status" className="flex flex-col gap-2 text-xs">
+      {PROGRESS_STEPS.map((step, index) => {
+        const done = index < currentIndex
+        const active = index === currentIndex
+        return (
+          <li
+            key={step.stage}
+            aria-current={active ? 'step' : undefined}
+            className={cn(
+              'flex items-center gap-2.5 rounded-lg border px-3 py-2',
+              active
+                ? 'border-primary/40 bg-accent text-accent-foreground'
+                : done
+                  ? 'border-border bg-muted/30 text-muted-foreground'
+                  : 'border-border bg-card text-muted-foreground/60',
+            )}
+          >
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              {done ? (
+                <Check className="size-4" aria-hidden />
+              ) : active ? (
+                <Loader2
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden
+                />
+              ) : (
+                <span className="size-1.5 rounded-full bg-current" aria-hidden />
+              )}
+            </span>
+            <span>{step.label}</span>
+            {active && <span className="ms-auto text-[10px]">进行中…</span>}
+            {done && <span className="ms-auto text-[10px]">完成</span>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export default function SponsorWallPage() {
   const { status, user, loginAvailable, login } = useAuth()
   const [feature, setFeature] = useState<SponsorWallFeatureConfig | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
+  /** 流式生成当前处于哪一段；null 表示还没开始或已结束。 */
+  const [progress, setProgress] = useState<WallStage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [needsAuthorization, setNeedsAuthorization] = useState(false)
@@ -168,6 +229,7 @@ export default function SponsorWallPage() {
 
   const generate = useCallback(async () => {
     setPhase('generating')
+    setProgress(null)
     setError(null)
     setErrorDetail(null)
     setNeedsAuthorization(false)
@@ -176,7 +238,7 @@ export default function SponsorWallPage() {
     // 旧链接先留着，等新图上传后才切换
     setUploadedCurrent(false)
     try {
-      setWall(await generateWall())
+      setWall(await generateWallStream(setProgress))
     } catch (cause) {
       if (cause instanceof WallApiError) {
         setError(cause.message)
@@ -189,6 +251,7 @@ export default function SponsorWallPage() {
       }
     } finally {
       setPhase('idle')
+      setProgress(null)
     }
   }, [])
 
@@ -480,26 +543,16 @@ export default function SponsorWallPage() {
           </div>
         )}
 
+        {phase === 'generating' && <ProgressSteps current={progress} />}
+
         {wall === null ? (
           activePublish === null ? (
-            <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
-              {phase === 'generating' ? (
-                <>
-                  <Loader2
-                    className="mx-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
-                    aria-hidden
-                  />
-                  <p role="status" className="mt-3 text-sm font-medium">
-                    正在读取打赏记录并加载头像…
-                  </p>
-                </>
-              ) : (
-                <>
-                  <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
-                  <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
-                </>
-              )}
-            </div>
+            phase === 'generating' ? null : (
+              <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
+                <Download className="mx-auto size-6 text-muted-foreground" aria-hidden />
+                <p className="mt-3 text-sm font-medium">只需要点一次生成</p>
+              </div>
+            )
           ) : (
             <div ref={resultRef} className="space-y-4">
               <div className="overflow-hidden rounded-xl border border-border bg-muted/30 p-2">

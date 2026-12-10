@@ -11,7 +11,7 @@ import { WALL_MAX_PAGES, WALL_MAX_SPONSORS, WALL_PAGE_URL, WALL_WIDTH } from './
 import type { SponsorWallEnv } from './config'
 import { planTiers, groupByTier, renderWallSvg, type WallRenderConfig, type WallTier } from './render'
 import { scanSponsors } from './sponsors'
-import type { WallStats } from './types'
+import type { WallStage, WallStats } from './types'
 
 /** 固定按北京时间展示，不受 Worker 所在区域影响。 */
 export function formatWallTime(date = new Date()): string {
@@ -34,6 +34,8 @@ export interface BuildWallOptions {
   accessToken: string
   /** 不传就按这一墙的实际金额区间自动切档（见 planTiers）。 */
   tiers?: WallTier[]
+  /** 进入每个阶段时回调一次；一次性接口不传，流式接口据此推送进度。 */
+  onProgress?: (stage: WallStage) => void
 }
 
 export interface BuiltWall {
@@ -66,7 +68,9 @@ export async function buildWall({
   user,
   accessToken,
   tiers,
+  onProgress,
 }: BuildWallOptions): Promise<BuiltWall> {
+  onProgress?.('scan')
   const scanned = await scanSponsors(accessToken, { self: user, maxPages: WALL_MAX_PAGES })
   const kept = scanned.sponsors.slice(0, WALL_MAX_SPONSORS)
   // 档位由这一墙的金额区间现算：每个用户的上限不同，写死 1000/500 会把大部分人压成一档
@@ -74,6 +78,7 @@ export async function buildWall({
 
   // 头像是最容易出问题的一环（上游慢、缩放服务抖动、KV 写入受限）。
   // 这里任何一步失败都只降级成 jdenticon 默认头像，不让整面墙跟着 500。
+  onProgress?.('avatars')
   let avatars: Awaited<ReturnType<typeof loadAvatars>> = {
     hrefs: new Map<string, string | null>(),
     loaded: 0,
@@ -104,6 +109,7 @@ export async function buildWall({
     footerUrl: WALL_PAGE_URL,
     tiers: planned,
   }
+  onProgress?.('render')
   const updatedAt = formatWallTime()
   const svg = renderWallSvg({
     sponsors: kept,

@@ -1,5 +1,8 @@
 /** 赞助墙的共享类型：打赏通知聚合与渲染都用这一套。 */
 
+/** 生成阶段：流式接口按顺序回传，前端据此显示进度。 */
+export type WallStage = 'scan' | 'avatars' | 'render'
+
 /** 一位赞助者（按打赏人聚合后的一行）。 */
 export interface WallSponsor {
   id: string | null
