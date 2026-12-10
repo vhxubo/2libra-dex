@@ -10,11 +10,17 @@ const SCOPE_STORAGE_KEY = 'oauth_scope'
 export interface ScopeOptions {
   economy?: boolean
   notifications?: boolean
+  /** `upload`：上传图片到 2libra 图床（赞助墙发布用）。 */
+  upload?: boolean
 }
 
 export function parseScopeOptions(scope: unknown): ScopeOptions {
   const scopes = typeof scope === 'string' ? scope.split(/\s+/) : []
-  return { economy: scopes.includes('read:economy'), notifications: scopes.includes('read:me') }
+  return {
+    economy: scopes.includes('read:economy'),
+    notifications: scopes.includes('read:me'),
+    upload: scopes.includes('upload'),
+  }
 }
 
 /**
@@ -24,15 +30,17 @@ export function parseScopeOptions(scope: unknown): ScopeOptions {
  */
 const BASE_SCOPE = 'read profile'
 /**
- * 按需拼 scope：基础两个常驻，`economy` / `notifications` 可同时申请。
+ * 按需拼 scope：基础两个常驻，`economy` / `notifications` / `upload` 可同时申请。
  * - `read:economy`：金币流水（`/v1/me/coins/transactions`），看打赏支出与表情花费；
- * - `read:me`：通知列表（`/v1/me/notifications`），「收到的打赏」与赞助墙头像走这里。
+ * - `read:me`：通知列表（`/v1/me/notifications`），「收到的打赏」与赞助墙头像走这里；
+ * - `upload`：上传图片到 2libra 图床（`/v1/upload/image`），赞助墙发布用。
  * 互动统计同时读流水与打赏通知，一次授权就能覆盖两个来源。
  */
 export function buildScope(options?: ScopeOptions): string {
   const scopes = [BASE_SCOPE]
   if (options?.economy === true) scopes.push('read:economy')
   if (options?.notifications === true) scopes.push('read:me')
+  if (options?.upload === true) scopes.push('upload')
   return scopes.join(' ')
 }
 

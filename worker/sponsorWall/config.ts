@@ -1,5 +1,5 @@
 /**
- * 赞助墙的固定配置与图床密钥。
+ * 赞助墙的固定配置。
  *
  * 页面只留一个「生成」按钮：画布宽度、展示人数、图片尺寸全部写死在这里，
  * 前端不提交任何配置项，因此没有可填错、可被放大的入参。
@@ -20,9 +20,6 @@ export const WALL_PAGE_URL = `${SITE_URL}${WALL_PAGE_PATH}`
 /** 按用户名取最新图的稳定路径前缀。 */
 export const WALL_IMAGE_PATH = `${WALL_PAGE_PATH}/image`
 
-/** EasyImages 2.0 图床接口。密钥不进仓库，走 SPONSOR_WALL_IMAGE_TOKEN。 */
-export const IMAGE_API = 'https://pic.mxpy.cn/api/index.php'
-
 /** KV 只需这几个方法，避免为一个可选绑定引入 workers-types。 */
 export interface SponsorWallKV {
   get(key: string): Promise<string | null>
@@ -40,19 +37,6 @@ export interface SponsorWallKV {
 }
 
 export interface SponsorWallEnv {
-  /** 图床 API 密钥；配置后才有「上传」入口。 */
-  SPONSOR_WALL_IMAGE_TOKEN?: string
   /** 可选：存「用户名 → 最新图」映射，并缓存内联头像。 */
   SPONSOR_WALL_KV?: SponsorWallKV
-}
-
-export interface SponsorWallConfig {
-  token: string
-}
-
-/** 缺密钥返回 null，接口据此回 503（生成与下载不受影响）。 */
-export function parseSponsorWallConfig(env: SponsorWallEnv): SponsorWallConfig | null {
-  const token = env.SPONSOR_WALL_IMAGE_TOKEN?.trim()
-  if (token === undefined || token === '') return null
-  return { token }
 }

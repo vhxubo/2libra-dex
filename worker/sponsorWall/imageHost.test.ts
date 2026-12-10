@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { uploadPng } from './imageHost'
+import { MAX_UPLOAD_BYTES, uploadPng } from './imageHost'
 
 const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 
@@ -16,83 +16,119 @@ afterEach(() => {
 })
 
 describe('uploadPng', () => {
-  it('按 EasyImages 的表单格式提交 image + token', async () => {
+  it('按 2libra 的格式提交 file + Bearer，解析 image_key / image_url', async () => {
     const captured: Array<{ url: string; init?: RequestInit }> = []
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
         captured.push({ url, init })
-        return jsonResponse({
-          result: 'success',
-          code: 200,
-          url: 'https://pic.mxpy.cn/i/a.png',
-          thumb: 'https://pic.mxpy.cn/t.png',
-          del: 'https://pic.mxpy.cn/d.png',
-        })
+        return jsonResponse(
+          {
+            c: 0,
+            m: '请求成功',
+            d: {
+              image_key: '8f3Kx2mQ7pR1tV5z.png',
+              image_url: 'https://r2.2libra.com/public/8f3Kx2mQ7pR1tV5z.png',
+            },
+          },
+          201,
+        )
       }),
     )
 
-    const result = await uploadPng('token-1', bytes, 'wall.png')
+    const result = await uploadPng('access-1', bytes, 'wall.png')
     expect(result).toEqual({
-      url: 'https://pic.mxpy.cn/i/a.png',
-      thumb: 'https://pic.mxpy.cn/t.png',
-      deleteUrl: 'https://pic.mxpy.cn/d.png',
+      key: '8f3Kx2mQ7pR1tV5z.png',
+      url: 'https://r2.2libra.com/public/8f3Kx2mQ7pR1tV5z.png',
     })
 
-    expect(captured[0]?.url).toBe('https://pic.mxpy.cn/api/index.php')
+    expect(captured[0]?.url).toBe('https://2libra.com/api/v1/upload/image')
+    expect((captured[0]?.init?.headers as Record<string, string>).Authorization).toBe(
+      'Bearer access-1',
+    )
     const form = captured[0]?.init?.body as FormData
-    expect(form.get('token')).toBe('token-1')
-    expect((form.get('image') as File).name).toBe('wall.png')
+    const file = form.get('file') as File
+    expect(file.name).toBe('wall.png')
+    expect(file.type).toBe('image/png')
   })
 
-  it('result 不是 success 时抛错并带上图床的说明', async () => {
+  it('配额用尽（429）时给出「每天 20 张」的说明', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse({ result: 'failed', code: 205, message: '不允许的类型' })),
+      vi.fn(async () =>
+        jsonResponse({ c: 429, m: 'rate limited', code: 'rate_limited' }, 429),
+      ),
     )
-    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow('图床上传失败：不允许的类型')
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
+      '今天的上传配额用完了（每人每天 20 张），请明天再试',
+    )
   })
 
-  it('返回非 JSON 且不是临时故障时直接抛错', async () => {
+  it('缺少 upload scope（403）时提示重新授权，并带上错误码', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(
+          { c: 403, m: 'insufficient scope', code: 'insufficient_scope', required_scope: 'upload' },
+          403,
+        ),
+      ),
+    )
+    const error = await uploadPng('t', bytes, 'w.png').catch((cause: unknown) => cause)
+    expect(error).toMatchObject({
+      message: '2libra 授权缺少上传图片的权限，请重新授权',
+      status: 403,
+      code: 'insufficient_scope',
+    })
+  })
+
+  it('令牌失效（401）时提示重新登录', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ c: 401, m: 'unauthorized' }, 401)),
+    )
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toMatchObject({
+      message: '2libra 登录态已过期，请重新登录',
+      status: 401,
+    })
+  })
+
+  it('400 时把上游说明带进提示', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ c: 400, m: '不支持的文件类型', code: 'invalid_request' }, 400),
+      ),
+    )
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
+      '2libra 无法处理这张图片：不支持的文件类型',
+    )
+  })
+
+  it('返回非 JSON 时按状态码报错', async () => {
     const fetchMock = vi.fn(async () => new Response('<html>bad request</html>', { status: 400 }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
-      '图床返回了无法解析的内容（HTTP 400）',
+      '2libra 图床返回了无法解析的内容（HTTP 400）',
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('522 时重试，后续成功后正常返回', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response('<html>522</html>', { status: 522 }))
-      .mockResolvedValueOnce(
-        jsonResponse({ result: 'success', url: 'https://pic.mxpy.cn/i/ok.png' }),
-      )
-    vi.stubGlobal('fetch', fetchMock)
-
-    await expect(uploadPng('t', bytes, 'w.png')).resolves.toMatchObject({
-      url: 'https://pic.mxpy.cn/i/ok.png',
-    })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('连续 522 后给出明确提示', async () => {
-    const fetchMock = vi.fn(async () => new Response('<html>522</html>', { status: 522 }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow(
-      '图床暂时不可用（HTTP 522），请重试',
-    )
-    expect(fetchMock).toHaveBeenCalledTimes(3)
-  })
-
-  it('网络异常重试三次后提示稍后重试', async () => {
+  it('网络异常直接报错，不重试（配额按张计）', async () => {
     const fetchMock = vi.fn(async () => {
       throw new Error('boom')
     })
     vi.stubGlobal('fetch', fetchMock)
-    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow('无法连接图床，请稍后重试')
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await expect(uploadPng('t', bytes, 'w.png')).rejects.toThrow('无法连接 2libra 图床，请稍后重试')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('超过 10 MB 直接拒绝，不发请求', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      uploadPng('t', new Uint8Array(MAX_UPLOAD_BYTES + 1), 'w.png'),
+    ).rejects.toThrow('图片超过 10 MB，无法上传')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

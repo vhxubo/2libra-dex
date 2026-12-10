@@ -28,6 +28,7 @@ import {
   WallApiError,
 } from './api'
 import { saveBlob, saveSvg, svgToPngBlob } from './download'
+import { notifyUploadFailure, notifyUploadSuccess } from './uploadNotice'
 import type {
   SavedWall,
   SponsorWallFeatureConfig,
@@ -72,7 +73,7 @@ function imageMarkup(url: string, width: number, themed: boolean): string {
 </picture>`
 }
 
-/** PNG Blob → base64（去掉 data URL 前缀），交给 Worker 转存图床。 */
+/** PNG Blob → base64（去掉 data URL 前缀），交给 Worker 转存 2libra 图床。 */
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -272,7 +273,7 @@ export default function SponsorWallPage() {
     }
   }, [])
 
-  /** 上传走图床：浏览器栅格化浅/深两张 PNG，稳定地址再把它们包成单链主题图。 */
+  /** 上传走 2libra 图床：浏览器栅格化浅/深两张 PNG，稳定地址再把它们包成单链主题图。 */
   const upload = useCallback(async () => {
     if (wall === null) return
     setPhase('uploading')
@@ -296,19 +297,31 @@ export default function SponsorWallPage() {
       setPublished({ ...result, sponsors: wall.sponsors })
       // 记下「这一版已经上传过」，链接从此指向它
       setUploadedWall(wall)
+      notifyUploadSuccess(
+        result.stableUrl === null
+          ? '已传到 2libra 图床，但没绑定 KV：复制上面那条直链使用'
+          : '固定链接已指向最新一版，下方可直接复制',
+      )
     } catch (cause) {
       if (cause instanceof WallApiError) {
-        setError(cause.message)
-        setErrorDetail(cause.detail ?? null)
-        if (cause.status === 401) setNeedsAuthorization(true)
+        // 令牌过期或缺少 upload scope：保留行内提示，那里有「重新授权」按钮
+        const needsAuth =
+          cause.status === 401 ||
+          (cause.status === 403 && cause.code === 'insufficient_scope')
+        if (needsAuth) {
+          setError(cause.message)
+          setErrorDetail(cause.detail ?? null)
+          setNeedsAuthorization(true)
+        }
+        notifyUploadFailure(cause.message, cause.detail ?? null)
       } else {
         console.error('[sponsor-wall] upload failed at', failedAt, cause)
-        setError(
+        notifyUploadFailure(
           failedAt === 'upload'
             ? '上传失败，请稍后重试，或先下载图片自行托管'
             : '图片导出失败，请重试或改下载图片自行托管',
+          describeCause(cause),
         )
-        setErrorDetail(describeCause(cause))
       }
     } finally {
       setPhase('idle')
@@ -391,13 +404,13 @@ export default function SponsorWallPage() {
         <Frame className="mx-auto size-6 text-muted-foreground" aria-hidden />
         <p className="mt-3 text-sm font-medium">登录后生成你的赞助墙</p>
         <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
-          生成需要读取你的打赏通知（read:me）。
+          生成需要读取你的打赏通知（read:me），上传需要图片上传权限（upload）。
         </p>
         <Button
           className="mt-5 gap-2"
           disabled={!loginAvailable}
           title={loginAvailable ? '使用 2libra 账号登录' : '登录暂未开放'}
-          onClick={() => void login({ notifications: true }).catch(() => undefined)}
+          onClick={() => void login({ notifications: true, upload: true }).catch(() => undefined)}
         >
           <LogIn aria-hidden />
           使用 2libra 账号登录
@@ -426,14 +439,9 @@ export default function SponsorWallPage() {
   const simpleMarkdown = link === null ? '' : markdownImage(link)
   const html = `<p align="center">\n  ${embed.replaceAll('\n', '\n  ')}\n</p>`
 
+  // 上传走登录用户自己的 2libra 令牌，没有「图床未配置」这种状态；没链接就不显示分享区
   const linkSection =
-    link === null ? (
-      !feature.uploadEnabled && (
-        <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-          服务端还没有配置图床密钥，可先下载图片自行托管。
-        </p>
-      )
-    ) : (
+    link === null ? null : (
       <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -570,7 +578,7 @@ export default function SponsorWallPage() {
                 size="sm"
                 className="ms-2 h-7 rounded-lg"
                 disabled={!loginAvailable}
-                onClick={() => void login({ notifications: true }).catch(() => undefined)}
+                onClick={() => void login({ notifications: true, upload: true }).catch(() => undefined)}
               >
                 重新授权
               </Button>
@@ -679,7 +687,7 @@ export default function SponsorWallPage() {
                     wall.ticket === ''
                       ? '上传凭据签发失败，请重新生成'
                       : activePublish === null
-                        ? '上传到图床'
+                        ? '上传到 2libra 图床'
                         : '上传后固定链接会指向这张新图'
                   }
                   onClick={() => void upload()}

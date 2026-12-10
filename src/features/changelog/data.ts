@@ -27,6 +27,16 @@ export interface ChangelogDay {
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: '2026-12-10',
+    kind: 'feature',
+    title: '赞助墙：改用 2libra 官方图床',
+    changes: [
+      '上传不再依赖第三方图床（墨雪 / EasyImages）与独立密钥，改走 2libra 开放 API 的 POST /v1/upload/image：用登录用户自己的令牌（scope upload），multipart 字段名 file。',
+      '配额与计费跟着账号走：每人每天 20 张免费上传、不扣金币；一次发布浅色 + 深色两张，最多占 2 张当天额度，用完会提示「今天的上传配额用完了」。',
+      '第一次上传会多申请一个 upload 权限；改版前的旧会话缺少该权限时，页面给「重新授权」入口，点一下即可。',
+    ],
+  },
+  {
+    date: '2026-12-10',
     kind: 'fix',
     title: '赞助墙：上传失败时不再只给一句笼统提示',
     changes: [

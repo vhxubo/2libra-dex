@@ -1,24 +1,23 @@
 /**
  * 赞助墙接口：`/api/sponsor-wall/*`，外加按用户名取图的稳定地址。
  *
- * - GET  /config              功能是否可用、是否支持上传（固定尺寸也一并回传）
+ * - GET  /config              功能是否可用（固定尺寸也一并回传）
  * - GET  /mine                当前登录用户已发布的那张墙，页面据此默认展示
  * - POST /generate            扫流水 → 内联头像 → 渲染 SVG，只回给前端
- * - POST /publish             前端把 SVG 栅格化成浅/深两张 PNG 后提交，Worker 转存图床并记录映射
+ * - POST /publish             前端把 SVG 栅格化成浅/深两张 PNG 后提交，Worker 转存 2libra 图床并记录映射
  * - GET  /sponsor-wall/image/<username>.svg
  *                             稳定地址：把两张 PNG 包成一个主题自适应 SVG，永远是最新一张
  *
- * 只有登录用户能生成与上传；密钥只在 Worker 里，浏览器拿不到也调不到图床。
+ * 只有登录用户能生成与上传；上传用登录用户自己的令牌（scope `upload`），
+ * 图床配额按人计算（每人每天 20 张），不扣金币。
  */
 import { openSessionAccessToken, SessionAuthError, type SessionTokenContext } from '../authorized'
 import { parseOAuthClientConfig } from '../oauth'
 import { clearedSessionCookie } from '../session'
 import {
-  parseSponsorWallConfig,
   WALL_MAX_SPONSORS,
   WALL_PAGE_URL,
   WALL_WIDTH,
-  type SponsorWallConfig,
   type SponsorWallEnv,
 } from './config'
 import { listGallery } from './gallery'
@@ -46,7 +45,7 @@ export interface SponsorWallRouteEnv extends SponsorWallEnv {
 const PUBLISH_COOLDOWN_SECONDS = 10
 /** 生成只读上游，留一个很短的间隔避免连点重复扫流水。 */
 const GENERATE_COOLDOWN_SECONDS = 5
-/** base64 文本长度上限（8 MB 原始字节约 10.7 M 字符）。 */
+/** base64 文本长度上限（10 MB 原始字节约 13.4 M 字符）。 */
 const MAX_IMAGE_TEXT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 64
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47]
 const WALL_CLIENT_CACHE = 'public, max-age=60'
@@ -97,7 +96,6 @@ export async function handleSponsorWallRequest(
 
   const secret = env.AUTH_SESSION_KEY
   if (secret === undefined) return json({ message: '登录功能尚未配置' }, { status: 503 })
-  const config = parseSponsorWallConfig(env)
 
   if (route === 'GET /api/sponsor-wall/mine') return handleMine(request, env, secret)
   if (route === 'POST /api/sponsor-wall/generate') {
@@ -107,20 +105,20 @@ export async function handleSponsorWallRequest(
     return handleGenerateStream(request, env, secret)
   }
   if (route === 'POST /api/sponsor-wall/publish') {
-    if (config === null) return json({ message: '图床尚未配置，可先下载图片' }, { status: 503 })
-    return handlePublish(request, env, config, secret)
+    return handlePublish(request, env, secret)
   }
   return json({ message: '接口不存在' }, { status: 404 })
 }
 
 /**
  * 尺寸与人数都是固定的，回给前端只为了展示，不构成入参。
- * enabled 只看登录是否可用（生成 / 下载不依赖图床）；uploadEnabled 才看图床密钥。
+ * 上传不再依赖服务端图床密钥：用的是登录用户自己的令牌，所以登录可用即可上传。
  */
 function handleConfig(env: SponsorWallRouteEnv): Response {
+  const enabled = env.AUTH_SESSION_KEY !== undefined
   return json({
-    enabled: env.AUTH_SESSION_KEY !== undefined,
-    uploadEnabled: parseSponsorWallConfig(env) !== null,
+    enabled,
+    uploadEnabled: enabled,
     width: WALL_WIDTH,
     maxSponsors: WALL_MAX_SPONSORS,
     pageUrl: WALL_PAGE_URL,
@@ -417,7 +415,7 @@ function decodePng(text: string): Uint8Array | null {
   return bytes
 }
 
-/** 图床上的文件名带用户名与时间，方便以后在图床后台按人检索。 */
+/** 图床上的文件名带用户名与时间，方便在 2libra 图床后台按人检索。 */
 function uploadFilename(username: string, updatedAt: string, suffix = ''): string {
   const stamp = updatedAt.replace(/[-: ]/g, '')
   return `sponsor-wall-${userSlug(username)}-${stamp}${suffix}.png`
@@ -439,7 +437,6 @@ function ticketFingerprint(ticket: string): string {
 async function handlePublish(
   request: Request,
   env: SponsorWallRouteEnv,
-  config: SponsorWallConfig,
   secret: string,
 ): Promise<Response> {
   const body = (await request.json().catch(() => null)) as PublishBody | null
@@ -490,40 +487,43 @@ async function handlePublish(
     context.rotatedCookie === null ? undefined : { 'Set-Cookie': context.rotatedCookie }
 
   try {
-    // 体积写进日志：图床 8 MB 上限是按单张卡的，超大图会先在这里露出来
+    // 体积写进日志：2libra 图床单张上限 10 MB，超大图会先在这里露出来
     console.log(
       '[sponsor-wall] publish',
       ticket.username,
       `light=${bytes.byteLength}B`,
       `dark=${darkBytes === null ? 'none' : `${darkBytes.byteLength}B`}`,
     )
+    // 一次发布最多占 2 张当天配额（浅色 + 深色）
     const uploaded = await uploadPng(
-      config.token,
+      context.accessToken,
       bytes,
       uploadFilename(ticket.username, ticket.updatedAt, darkBytes === null ? '' : '-light'),
     )
     let darkUploaded: Awaited<ReturnType<typeof uploadPng>> | null = null
     if (darkBytes !== null) {
       darkUploaded = await uploadPng(
-        config.token,
+        context.accessToken,
         darkBytes,
         uploadFilename(ticket.username, ticket.updatedAt, '-dark'),
       )
     }
+    console.log('[sponsor-wall] uploaded', uploaded.key, darkUploaded?.key ?? '')
     const mapped = await writeLatest(env.SPONSOR_WALL_KV, ticket.username, {
       url: uploaded.url,
-      thumb: uploaded.thumb,
-      deleteUrl: uploaded.deleteUrl,
+      // 2libra 图床只给一个原图地址，没有缩略图与删除地址
+      thumb: null,
+      deleteUrl: null,
       darkUrl: darkUploaded?.url ?? null,
-      darkThumb: darkUploaded?.thumb ?? null,
-      darkDeleteUrl: darkUploaded?.deleteUrl ?? null,
+      darkThumb: null,
+      darkDeleteUrl: null,
       updatedAt: ticket.updatedAt,
       sponsors: ticket.sponsors,
     })
     return json(
       {
         url: uploaded.url,
-        thumb: uploaded.thumb,
+        thumb: null,
         updatedAt: ticket.updatedAt,
         // KV 没绑定时映射不了：只回直连地址，前端据此提示
         stableUrl: mapped ? stableImageUrl(ticket.username) : null,
@@ -535,7 +535,21 @@ async function handlePublish(
   } catch (error) {
     if (error instanceof ImageHostError) {
       console.warn('[sponsor-wall] publish image host failed', error.status, error.message)
-      return json({ message: error.message }, { status: 502, headers })
+      // 令牌失效：清 cookie 让页面回到未登录态，重新授权后即可继续
+      if (error.status === 401) return expiredSession(error.message)
+      if (error.status === 403 && error.code === 'insufficient_scope') {
+        return json(
+          {
+            message: error.message,
+            code: 'insufficient_scope',
+            required_scope: 'upload',
+          },
+          { status: 403, headers },
+        )
+      }
+      // 429 = 当天配额用完；413 = 单张超过 10 MB；其余按上游不可用处理
+      const status = error.status === 429 || error.status === 413 ? error.status : 502
+      return json({ message: error.message }, { status, headers })
     }
     console.error('[sponsor-wall] publish failed', describeError(error))
     // detail 随 500 回给页面：失败原因直接显示在错误行里，不必再翻 tail

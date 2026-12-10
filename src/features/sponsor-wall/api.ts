@@ -1,4 +1,4 @@
-/** 赞助墙接口调用：生成只读上游，图片由服务端渲染；上传由 Worker 转存图床。 */
+/** 赞助墙接口调用：生成只读上游，图片由服务端渲染；上传由 Worker 转存 2libra 图床。 */
 import type {
   GalleryData,
   PublishPayload,
@@ -36,7 +36,7 @@ async function readError(response: Response): Promise<WallApiError> {
   return new WallApiError(message, response.status, code, detail)
 }
 
-/** 功能是否可用（登录 / 图床是否配置），顺带拿到固定尺寸用于展示。 */
+/** 功能是否可用（登录是否配置），顺带拿到固定尺寸用于展示。 */
 export async function fetchFeatureConfig(): Promise<SponsorWallFeatureConfig> {
   const response = await fetch('/api/sponsor-wall/config')
   if (!response.ok) throw await readError(response)
@@ -150,7 +150,7 @@ export async function fetchGallery(): Promise<GalleryData> {
   return (await response.json()) as GalleryData
 }
 
-/** 上传最多等 3 分钟：两张 PNG 加上图床重试，比一直转圈更容易定位问题。 */
+/** 上传最多等 3 分钟：两张 PNG 各走一次图床，比一直转圈更容易定位问题。 */
 const PUBLISH_TIMEOUT_MS = 180_000
 
 /** 把异常压成一行可读文本，随错误一起显示，省得再开控制台翻。 */
@@ -162,7 +162,7 @@ export function describeCause(cause: unknown): string {
   return String(cause).slice(0, 200)
 }
 
-/** 上传：把浏览器栅格化好的 PNG 交给 Worker，由它提交图床并记录映射。 */
+/** 上传：把浏览器栅格化好的 PNG 交给 Worker，由它提交 2libra 图床并记录映射。 */
 export async function publishWall(payload: PublishPayload): Promise<WallPublish> {
   // 老浏览器没有 AbortSignal.timeout，拿不到就退化成不限时（原来就是这个行为）
   const signal =

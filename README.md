@@ -52,11 +52,9 @@
   OAUTH_CLIENT_SECRET=<2libra 应用的 client_secret>
   OAUTH_REDIRECT_URI=<与 2libra 注册值完全一致的回调地址>
   AUTH_SESSION_KEY=<任意高强度随机串,用于会话签名>
-  # 赞助墙上传(可选):EasyImages 图床的 token;不配也能生成与下载
-  SPONSOR_WALL_IMAGE_TOKEN=<图床「API 设置 → Token 列表」里的 token>
   ```
 
-  未配置 OAuth 变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,赞助墙也降级为「暂未开放」;只缺 `SPONSOR_WALL_IMAGE_TOKEN` 时生成与下载照常可用。
+  未配置 OAuth 变量时 `/api/auth/config` 返回 503,前端登录按钮显示「登录暂未开放」,赞助墙也降级为「暂未开放」。赞助墙上传用的是登录用户自己的令牌(scope `upload`),不需要额外的图床密钥。
 
 ### 方式一:Vite 开发服务器(日常开发)
 
@@ -143,11 +141,15 @@ pnpm build && pnpm preview    # 默认 http://localhost:4173
 
 浏览器不提交任何素材。Worker 自己扫打赏通知、取头像、渲染 SVG;上传时图床上出现的每个字节都来自这次服务端渲染,因此不存在「谁都能往图床里塞图」的入口。代价是生成耗时 10–30 秒,且受 Worker 子请求与 CPU 预算约束(见下)。
 
-上传前的 PNG 由浏览器把服务端返回的 SVG 画到 canvas 再导出(图床通常拒收 SVG),浅色 / 深色各一张;这一步只发生在内存里,提交的仍然只能是这两张渲染结果。
+上传前的 PNG 由浏览器把服务端返回的 SVG 画到 canvas 再导出(2libra 图床只收 JPEG / PNG / WebP,不收 SVG),浅色 / 深色各一张;这一步只发生在内存里,提交的仍然只能是这两张渲染结果。
 
-### 存储:EasyImages 图床
+### 存储:2libra 图床
 
-上传调 [EasyImages 2.0](https://github.com/icret/EasyImages2.0) 的 `POST /api/index.php`(multipart:`image` 文件 + `token`)。密钥只存在 Worker 的 `SPONSOR_WALL_IMAGE_TOKEN` 里,浏览器拿不到也调不到图床。Worker 会先校验提交的是不是真的 PNG(魔数)且不超过 8 MB,再转发;图床返回的 `url` / `thumb` / `del` 原样回给前端。
+上传调 2libra 开放 API 的 `POST /api/v1/upload/image`(multipart,字段名 `file`),鉴权用当前登录用户自己的 access_token,scope 为 `upload`。不再有独立的图床密钥:配额与计费跟着账号走 —— **每人每天 20 张免费上传、不扣金币**,返回 `image_key` / `image_url`(地址在 `r2.2libra.com/public/` 下,路径是不透明随机串)。一次发布要传浅色 + 深色两张,所以最多占用 2 张当天配额;配额用完上游回 `429 rate_limited`,页面提示「今天的上传配额用完了」,生成与下载不受影响。
+
+Worker 会先校验提交的是不是真的 PNG(魔数)且不超过 10 MB(与图床单张上限一致),再转发。`image_key` 只写进日志便于定位,不对外暴露;2libra 图床不提供缩略图与删除地址,KV 里这两项固定为 `null`。
+
+`image_upload` 这条金币流水只可能来自站内网页上传,**公开层(开放 API)上传不会产生它** —— 所以这条链路既不扣金币,也不会出现在金币流水统计里。
 
 ### 稳定地址:按用户名映射最新一张
 
@@ -202,39 +204,30 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 才代表图床已配置 |
+| `GET` | `/api/sponsor-wall/config` | `{ enabled, uploadEnabled, width, maxSponsors, pageUrl }`;`uploadEnabled` 与登录可用性一致(上传用用户自己的令牌) |
 | `GET` | `/api/sponsor-wall/gallery` | 公开,无需登录:`{ count, walls: [{ username, thumb, stableUrl, sponsors, updatedAt }] }`;统计已上传赞助墙的人数,客户端缓存 60 秒 |
 | `GET` | `/api/sponsor-wall/mine` | 需登录,返回 `{ wall: null }` 或 `{ wall: { url, thumb, darkUrl, updatedAt, sponsors, stableUrl, stablePath } }`;只按当前会话用户名查 KV,不重新生成 |
 | `POST` | `/api/sponsor-wall/generate` | 无需请求体,一次性返回 `{ username, svg, sponsors, stats, avatars, updatedAt, footerUrl, ticket }`;`avatars` 是 `{ total, loaded, placeholder, reasons }`,页面据此提示有几张用了默认头像 |
 | `POST` | `/api/sponsor-wall/generate/stream` | 流式版（SSE）：依次推 `progress` 事件 `{"stage":"scan"/"avatars"/"render"}`,最后 `done` 带与上条同形的结果,或 `error` 带 `{ message, code?, detail?, status }`。页面用它显示三阶段进度;会话/冷却失败仍在流启动前按普通 JSON 回 401/429 |
-| `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),返回图床直链、深色直链(如有)与稳定地址 |
+| `POST` | `/api/sponsor-wall/publish` | 请求体 `{ image, darkImage?, ticket }`(浅/深两张 PNG 的 base64 + 生成时签发的凭据),Worker 用登录用户的令牌传到 2libra 图床,返回图床直链、深色直链(如有)与稳定地址 |
 | `GET` | `/sponsor-wall/image/<用户名>.svg` | 有深浅两张图时返回主题自适应 SVG。带 `?theme=light` 或 `?theme=dark` 时直接返回对应 PNG。旧记录只有一张图时返回该 PNG，没映射时返回 404。 |
 
-查询自己的墙、生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾 `read:me`(通知列表);没配图床密钥时 `publish` 回 503,页面只留下载。
+查询自己的墙、生成与上传都需要登录,401 时前端引导重新授权;403 `insufficient_scope` 说明授权时没勾对应 scope(生成要 `read:me`,上传要 `upload`),页面同样给「重新授权」入口;当天上传配额用完时 `publish` 回 429,生成与下载不受影响。
 
 上传要求带上生成时签发的 `ticket`(HMAC,10 分钟有效,含用户名/时间/人数)。PNG 是浏览器栅格化的,Worker 看不到像素,只能靠这张凭据确认「这个人刚真的生成过一次」,并把上传记到正确的用户名下;凭据与登录账号不一致会被拒绝。
 
 ### 部署配置
 
-生成与下载不需要任何图床配置;上传与稳定地址需要两步。
+生成、下载与上传都不需要图床密钥:上传走用户自己的 2libra 令牌(登录时申请 `upload` scope)。只有稳定地址需要一步 —— 建 KV 命名空间,把 id 填进 `wrangler.jsonc` 的 `kv_namespaces` 绑定(文件里已留好注释):
 
-1. 在图床后台的「API 设置 → Token 列表」拿一个 token(确认有效期),写入 secret:
+```sh
+npx wrangler kv namespace create SPONSOR_WALL_KV
+npx wrangler deploy
+```
 
-   ```sh
-   npx wrangler secret put SPONSOR_WALL_IMAGE_TOKEN
-   npx wrangler deploy
-   ```
+绑定后同时用于两条链路:`用户名 → 最新图`的映射,以及头像 data URI 的 7 天缓存(重复生成几乎不再拉头像)。
 
-2. 建 KV 命名空间,把 id 填进 `wrangler.jsonc` 的 `kv_namespaces` 绑定(文件里已留好注释):
-
-   ```sh
-   npx wrangler kv namespace create SPONSOR_WALL_KV
-   npx wrangler deploy
-   ```
-
-   绑定后同时用于两条链路:`用户名 → 最新图`的映射,以及头像 data URI 的 7 天缓存(重复生成几乎不再拉头像)。
-
-   不绑 KV 也能上传与下载,只是拿不到 `/sponsor-wall/image/<用户名>.svg` 这个稳定地址,页面会提示改用图床直链。
+不绑 KV 也能生成、下载与上传,只是拿不到 `/sponsor-wall/image/<用户名>.svg` 这个稳定地址,页面会提示改用图床直链。
 
 ### 限制与已知取舍
 
@@ -248,9 +241,10 @@ https://2libra-dex.vhxubo.com/sponsor-wall/image/<用户名>.svg
 | 现象 | 原因 |
 | --- | --- |
 | 页面显示「赞助墙暂未开放」 | 没配 `AUTH_SESSION_KEY`(登录不可用),`/api/sponsor-wall/config` 返回 `enabled: false` |
-| 页面没有「上传成固定链接」 | 没配 `SPONSOR_WALL_IMAGE_TOKEN`,`uploadEnabled: false`,下载仍可用 |
-| `图床上传失败:...` | 图床侧的 token 失效、文件类型被禁或 IP 受限,按提示文字处理 |
-| `图床暂时不可用（HTTP 522）` | Worker 到图床边缘的连接超时;已自动重试 3 次,仍失败就稍后再点上传,生成结果不会丢 |
+| 页面没有「上传成固定链接」 | 没配 `AUTH_SESSION_KEY`(`uploadEnabled: false`),下载仍可用 |
+| `2libra 授权缺少上传图片的权限，请重新授权` | 登录时没申请 `upload` scope(改版前的旧会话),点「重新授权」即可 |
+| `今天的上传配额用完了（每人每天 20 张），请明天再试` | 当天额度用完;生成与下载不受影响,也可以先下载 PNG 自行托管 |
+| `2libra 图床暂时不可用（HTTP 5xx）` | 上游抖动;等一会儿再点上传,生成结果不会丢(不做自动重试,免得白吃配额) |
 | `上传没有完成：连接中断或超时` | 请求没走完就断了(代理重置 / 网络中断 / 超过 3 分钟);错误行下面那行 `code` 是浏览器给的原始异常,`TypeError: Failed to fetch` 多为连接被掐断 |
 | `图片导出失败` | 浏览器把 SVG 画到 canvas 时失败(内存不足、无痕模式的画布限制、个别浏览器的 SVG 内嵌位图限制);错误行下面那行 `code` 写明具体异常,可改下载 PNG / SVG 自行托管 |
 | 稳定地址 404 | 还没上传过,或没绑 `SPONSOR_WALL_KV` |
@@ -275,14 +269,14 @@ worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
   userBadges.ts          # 通过开放 API /v1/users/:name/badges 取已获得徽章 code
   userProgress.ts        # 通过 /v1/users/:name/about 取全量个人常量并归一化为数值
   activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
-  sponsorWall/           # 赞助墙:服务端生成 SVG,上传走 EasyImages 图床
+  sponsorWall/           # 赞助墙:服务端生成 SVG,上传走 2libra 图床
     routes.ts            # /api/sponsor-wall/* 路由、稳定地址、会话校验与冷却
     generate.ts          # 生成编排:扫流水 → 补头像 → 内联头像 → 渲染 SVG(三阶段边界回调进度)
     sponsors.ts          # 收到的打赏通知(`type=get_reward`)翻页聚合
     avatars.ts           # 头像走 2libra 图片缩放(动图取首帧)后内联成 data URI(带可选 KV 缓存)
     identicon.ts         # 无头像时用 jdenticon 按用户名生成默认头像(内联成 <g>,不额外发请求)
     render.ts            # 版式计算与 SVG 渲染(左下线上路径 / 右下更新时间)
-    imageHost.ts         # EasyImages 图床:PNG 校验 + multipart 上传
+    imageHost.ts         # 2libra 图床:PNG 校验 + multipart 上传
     latest.ts            # KV 里的「用户名 → 最新一张图」映射与解析
     gallery.ts           # 列出所有已上传的墙并统计人数(分页、跳过脏数据)
     paths.ts             # 用户名 → 稳定地址、KV 键前缀与反向解析
@@ -388,7 +382,7 @@ src/
 
 scope 基础只需两个:`profile` 覆盖 `/v1/me`,`read` 覆盖公开读端点。`read` 是必需的 —— 个人介绍 `GET /v1/users/:userName/about` 属于 read 端点,只带 `profile` 的令牌会被判 `403 insufficient_scope`(匿名反而可读,所以少一个 scope 的表现是「匿名能看、登录后 502」)。重新授权是整体替换,两个 scope 要一起申请。
 
-赞助墙与「收到的打赏」都读通知列表(`/v1/me/notifications`,打赏通知 `type=get_reward`),需要 `read:me`:赞助墙用 `login({ notifications: true })`,互动统计用 `login({ economy: true, notifications: true })`(流水 + 通知,一次授权两个 scope),与金币流水的 `read:economy` 互不替代。
+赞助墙与「收到的打赏」都读通知列表(`/v1/me/notifications`,打赏通知 `type=get_reward`),需要 `read:me`:赞助墙用 `login({ notifications: true, upload: true })`(发布时还要 `upload`),互动统计用 `login({ economy: true, notifications: true })`(流水 + 通知,一次授权两个 scope),与金币流水的 `read:economy` 互不替代。
 
 查看「慷慨解囊」的打赏去向还要读金币流水,需要额外的 `read:economy`。这属于「能看我的每一笔金币收支」,没有混进普通登录:用户在详情里主动点「授权查看」时,`login({ economy: true })` 才会申请 `read profile read:economy`。授权前会把当前页面(含 `?badge=open_handed`)记进 sessionStorage,回跳后原样返回;缺少该 scope 时 `/api/auth/activity-stats` 返回 `403 insufficient_scope`,面板展示「授权查看」而不是报上游故障。
 
@@ -497,7 +491,7 @@ npx wrangler deploy
 
 未配置 secret 时站点其余功能不受影响,仅登录入口显示「登录暂未开放」。
 
-赞助墙的**上传**功能另需 `SPONSOR_WALL_IMAGE_TOKEN`(EasyImages 图床的 token),稳定地址还需一个 `SPONSOR_WALL_KV` 绑定,配置方式见上方「赞助墙 → 部署配置」;不配时页面仍可生成与下载,只是没有上传入口与固定链接。
+赞助墙的**上传**用登录用户自己的 2libra 令牌(scope `upload`,每人每天 20 张、不扣金币),不需要额外密钥;稳定地址另需一个 `SPONSOR_WALL_KV` 绑定,配置方式见上方「赞助墙 → 部署配置」;不绑 KV 时页面仍可生成、下载与上传,只是没有固定链接。
 
 ## 部署(其他静态托管)
 

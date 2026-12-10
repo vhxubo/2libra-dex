@@ -42,7 +42,8 @@ interface AuthContextValue {
   /**
    * 跳转到 2libra 授权页；配置不可用时抛错。
    * `economy` 为 true 时额外申请 `read:economy`（读取金币流水），用于展示打赏去向；
-   * `notifications` 为 true 时额外申请 `read:me`（读取通知），赞助墙用。
+   * `notifications` 为 true 时额外申请 `read:me`（读取通知），赞助墙用；
+   * `upload` 为 true 时额外申请 `upload`（上传图片到 2libra 图床），赞助墙发布用。
    */
   login: (options?: ScopeOptions) => Promise<void>
   /** 退出登录并清除服务端会话。 */

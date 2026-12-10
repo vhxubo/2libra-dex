@@ -8,12 +8,11 @@
 	"vars": {
 		"OAUTH_REDIRECT_URI": "https://2libra-dex.vhxubo.com/auth/callback"
 	},
-	// 赞助墙只需要两样东西，别的都不用配：
-	//   1) 图床密钥：npx wrangler secret put SPONSOR_WALL_IMAGE_TOKEN
-	//      （EasyImages 的 token，来自 https://pic.mxpy.cn 的「API 设置 → Token 列表」）
-	//   2) 「用户名 → 最新一张图」的映射：先建命名空间，再把 id 填进下面的绑定
-	//      npx wrangler kv namespace create SPONSOR_WALL_KV
-	//   不绑 KV 也能生成与下载，只是拿不到 /sponsor-wall/image/<用户名>.svg 这个稳定地址。
+	// 赞助墙上传用登录用户自己的 2libra 令牌（scope upload，每人每天 20 张免费），
+	// 不需要图床密钥；只差「用户名 → 最新一张图」的映射：
+	//   npx wrangler kv namespace create SPONSOR_WALL_KV
+	//   再把 id 填进下面的 kv_namespaces 绑定。
+	// 不绑 KV 也能生成、下载与上传，只是拿不到 /sponsor-wall/image/<用户名>.svg 这个稳定地址。
 	// "kv_namespaces": [{ "binding": "SPONSOR_WALL_KV", "id": "<namespace-id>" }],
 	"assets": {
 		"directory": "./dist",

@@ -1,10 +1,31 @@
 import { MemoryRouter } from 'react-router-dom'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import SponsorWallPage from './SponsorWallPage'
 import { svgToPngBlob } from './download'
+
+// Mantine 的浮层在测试里不需要真渲染，只看调用参数即可
+const { showNotice } = vi.hoisted(() => ({ showNotice: vi.fn() }))
+vi.mock('@mantine/notifications', () => ({
+  notifications: { show: showNotice, hide: vi.fn(), clean: vi.fn() },
+}))
+
+/** 浮层 message 可能是字符串，也可能是「说明 + 原始异常」两段 JSX，统一压成文本。 */
+function flattenNode(node: unknown): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(flattenNode).join(' ')
+  const children = (node as { props?: { children?: unknown } }).props?.children
+  return flattenNode(children)
+}
+
+/** 最近一条浮层的正文。 */
+function lastNoticeText(): string {
+  const call = showNotice.mock.calls.at(-1)?.[0] as { message?: unknown } | undefined
+  return flattenNode(call?.message).replace(/\s+/g, ' ').trim()
+}
 import type { SavedWall, SponsorWallFeatureConfig } from './types'
 
 vi.mock('./download', async (importOriginal) => {
@@ -85,8 +106,8 @@ const preview = {
 }
 
 const published = {
-  url: 'https://pic.mxpy.cn/i/2026/12/09/abc.png',
-  darkUrl: 'https://pic.mxpy.cn/i/2026/12/09/abc-dark.png',
+  url: 'https://r2.2libra.com/public/abc.png',
+  darkUrl: 'https://r2.2libra.com/public/abc-dark.png',
   thumb: null,
   updatedAt: '2026-12-09 12:00',
   stableUrl: 'https://2libra-dex.vhxubo.com/sponsor-wall/image/vhxubo.svg',
@@ -141,6 +162,7 @@ beforeEach(() => {
   publishBody = null
   publishError = null
   publishNetworkError = null
+  showNotice.mockClear()
   generateError = null
   savedWall = null
   controlledStream = false
@@ -287,7 +309,7 @@ describe('SponsorWallPage', () => {
 
     publishError = Response.json({ message: '操作太频繁了，请 8 秒后再试' }, { status: 429 })
     await user.click(screen.getByRole('button', { name: '上传更新链接' }))
-    expect(await screen.findByText(/操作太频繁了/)).toBeInTheDocument()
+    await waitFor(() => expect(lastNoticeText()).toContain('操作太频繁了'))
     // 失败时链接确实还指着上一版，提示保留
     expect(screen.getByText(/下方链接仍指向上一版/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '上传更新链接' })).toBeEnabled()
@@ -303,9 +325,9 @@ describe('SponsorWallPage', () => {
     publishNetworkError = new TypeError('Failed to fetch')
     await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
 
-    expect(await screen.findByText(/上传没有完成：连接中断或超时/)).toBeInTheDocument()
+    await waitFor(() => expect(lastNoticeText()).toContain('上传没有完成：连接中断或超时'))
     // 原因跟在下面一行，省得再去翻控制台
-    expect(screen.getByText(/TypeError: Failed to fetch/)).toBeInTheDocument()
+    expect(lastNoticeText()).toContain('TypeError: Failed to fetch')
     // 没传上去：这一版还没上传，按钮可以再点
     expect(screen.getByRole('button', { name: '上传成固定链接' })).toBeEnabled()
   })
@@ -316,8 +338,8 @@ describe('SponsorWallPage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await user.click(screen.getByRole('button', { name: '上传成固定链接' }))
 
-    expect(await screen.findByText(/图片导出失败/)).toBeInTheDocument()
-    expect(screen.getByText(/导出 PNG 失败/)).toBeInTheDocument()
+    await waitFor(() => expect(lastNoticeText()).toContain('图片导出失败'))
+    expect(lastNoticeText()).toContain('导出 PNG 失败')
     errorSpy.mockRestore()
   })
 
@@ -427,7 +449,25 @@ describe('SponsorWallPage', () => {
     expect(screen.queryByText(/自带深浅色适配/)).not.toBeInTheDocument()
   })
 
-  it('图床未配置时只留下载', async () => {
+  it('上传缺少 upload 权限时给出重新授权入口', async () => {
+    await generate()
+    publishError = Response.json(
+      {
+        message: '2libra 授权缺少上传图片的权限，请重新授权',
+        code: 'insufficient_scope',
+        required_scope: 'upload',
+      },
+      { status: 403 },
+    )
+    fireEvent.load(screen.getByAltText('赞助墙预览'))
+    await userEvent.click(await screen.findByRole('button', { name: '上传成固定链接' }))
+    expect(
+      await screen.findByText('2libra 授权缺少上传图片的权限，请重新授权'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新授权' })).toBeEnabled()
+  })
+
+  it('上传不可用时不出上传入口', async () => {
     feature = {
       enabled: true,
       uploadEnabled: false,
@@ -437,6 +477,5 @@ describe('SponsorWallPage', () => {
     }
     await generate()
     expect(screen.queryByRole('button', { name: '上传成固定链接' })).not.toBeInTheDocument()
-    expect(screen.getByText(/还没有配置图床密钥/)).toBeInTheDocument()
   })
 })

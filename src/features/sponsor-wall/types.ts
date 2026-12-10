@@ -6,7 +6,7 @@ export type WallStage = 'scan' | 'avatars' | 'render'
 export interface SponsorWallFeatureConfig {
   /** 功能是否可用（登录已配置）。生成与下载不依赖图床。 */
   enabled: boolean
-  /** 是否配置了图床密钥（决定有没有「上传」入口）。 */
+  /** 是否可以上传（登录可用即可，上传用用户自己的 2libra 令牌）。 */
   uploadEnabled: boolean
   /** 固定画布宽度，只用于展示。 */
   width: number
