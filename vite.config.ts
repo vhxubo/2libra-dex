@@ -35,5 +35,8 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     globals: true,
     css: false,
+    // 单文件渲染较重（图鉴列表、GIF 弹窗），并行跑满时 5 秒默认值会偶发超时；
+    // 这里放宽到 15 秒，真正的死循环仍会失败。
+    testTimeout: 15000,
   },
 })

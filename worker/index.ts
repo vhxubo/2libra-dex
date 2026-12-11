@@ -21,6 +21,16 @@ import {
   verifySessionData,
   verifySessionToken,
 } from './session'
+import {
+  fetchUserReport,
+  readCachedReport,
+  ReportScopeError,
+  ReportUnauthorizedError,
+  ReportUnavailableError,
+  shanghaiDate,
+  writeCachedReport,
+} from './report'
+import type { ReportProgressEvent } from './report'
 import { refreshSessionTokens } from './sessionRefresh'
 import { handleSponsorWallImage, handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
 import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
@@ -148,6 +158,11 @@ async function handleAuthRequest(request: Request, env: Env): Promise<Response> 
     case 'GET /api/auth/activity-stats':
     case 'GET /api/auth/reward-stats':
       return handleActivityStats(request, env)
+    case 'GET /api/auth/report':
+      return handleReport(request, env, false)
+    // SSE 流式生成：边抓边推进度，缓存命中时直接推一份完整报告
+    case 'GET /api/auth/report/stream':
+      return handleReport(request, env, true)
     case 'POST /api/auth/logout':
       return Response.json({ ok: true }, { headers: { 'Set-Cookie': clearedSessionCookie() } })
     default:
@@ -469,5 +484,236 @@ async function handleActivityStats(request: Request, env: Env): Promise<Response
       return Response.json({ message: error.message }, { status: 502, headers })
     }
     return Response.json({ message: '互动数据获取失败，请稍后重试' }, { status: 500, headers })
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 周报 SSE：边抓边推进度，前端不用一直等一个长请求
+ * ------------------------------------------------------------------ */
+
+interface ReportErrorDetail {
+  status: number
+  body: Record<string, unknown>
+  clearCookie: boolean
+  cacheControl: boolean
+}
+
+/** HTTP 错误与 SSE error 事件共用同一份错误文案与状态码。 */
+function reportErrorDetail(error: unknown): ReportErrorDetail {
+  if (error instanceof SessionAuthError) {
+    return {
+      status: error.status,
+      body: { message: error.message },
+      clearCookie: error.clearCookie,
+      cacheControl: error.clearCookie,
+    }
+  }
+  if (error instanceof ReportScopeError) {
+    return {
+      status: 403,
+      body: {
+        message: error.message,
+        code: 'insufficient_scope',
+        required_scope: error.requiredScope,
+      },
+      clearCookie: false,
+      cacheControl: false,
+    }
+  }
+  if (error instanceof ReportUnauthorizedError) {
+    return {
+      status: 401,
+      body: { message: '2libra 登录态已过期，请重新登录' },
+      clearCookie: true,
+      cacheControl: false,
+    }
+  }
+  if (error instanceof ReportUnavailableError) {
+    return {
+      status: 502,
+      body: { message: error.message },
+      clearCookie: false,
+      cacheControl: false,
+    }
+  }
+  return {
+    status: 500,
+    body: { message: '周报生成失败，请稍后重试' },
+    clearCookie: false,
+    cacheControl: false,
+  }
+}
+
+function reportErrorResponse(error: unknown, headers?: Record<string, string>): Response {
+  const detail = reportErrorDetail(error)
+  const responseHeaders: Record<string, string> = { ...headers }
+  if (detail.clearCookie) responseHeaders['Set-Cookie'] = clearedSessionCookie()
+  if (detail.cacheControl) responseHeaders['Cache-Control'] = 'no-store'
+  return Response.json(detail.body, { status: detail.status, headers: responseHeaders })
+}
+
+interface ReportSseStream {
+  stream: ReadableStream<Uint8Array>
+  send(event: string, data: unknown): void
+  ping(): void
+  close(): void
+}
+
+/** 最小 SSE 流：Workers 原生支持流式响应，不需要额外队列或轮询。 */
+function createReportSseStream(): ReportSseStream {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+  let closed = false
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+    },
+    cancel() {
+      closed = true
+      controller = null
+    },
+  })
+  const write = (chunk: string): void => {
+    if (closed || controller === null) return
+    try {
+      controller.enqueue(encoder.encode(chunk))
+    } catch {
+      closed = true
+    }
+  }
+  return {
+    stream,
+    send(event, data) {
+      write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    },
+    ping() {
+      write(': ping\n\n')
+    },
+    close() {
+      if (closed) return
+      closed = true
+      try {
+        controller?.close()
+      } catch {
+        // 客户端可能已经断开
+      }
+      controller = null
+    },
+  }
+}
+
+function reportSseHeaders(cache: 'hit' | 'miss', rotatedCookie: string | null) {
+  return {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    // 反代（nginx 等）默认会缓冲 SSE，显式关掉
+    'X-Accel-Buffering': 'no',
+    'X-Report-Cache': cache,
+    ...(rotatedCookie === null ? {} : { 'Set-Cookie': rotatedCookie }),
+  }
+}
+
+/**
+ * 创作周报：一次抓齐近 7 天（不含今天）的通知、金币流水、我的帖子 / 评论、徽章与资料。
+ * 前端在「近 3 天 / 近 7 天」之间切换时不再回源。
+ *
+ * 一天只生成一次：窗口是 T+1 口径，当天数据不会再变，因此把结果按「用户名 + 自然日」
+ * 缓存在 KV 里（TTL 2 天），当天后续请求直接复用同一份，不重复打上游。
+ */
+async function handleReport(request: Request, env: Env, stream: boolean): Promise<Response> {
+  const secret = env.AUTH_SESSION_KEY
+  if (secret === undefined) {
+    return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
+  }
+  const config = parseOAuthClientConfig(env)
+  let context: SessionTokenContext | null = null
+  try {
+    context = await openSessionAccessToken(request, secret, config)
+    const self = { id: context.user.id, username: context.user.username }
+    const today = shanghaiDate(Date.now())
+    const cached = await readCachedReport(env.SPONSOR_WALL_KV, context.user.username, today)
+    const rotatedCookie = context.rotatedCookie
+
+    if (cached !== null) {
+      if (stream) {
+        const sse = createReportSseStream()
+        sse.send('done', { report: cached, cache: 'hit' })
+        sse.close()
+        return new Response(sse.stream, { headers: reportSseHeaders('hit', rotatedCookie) })
+      }
+      return Response.json(cached, {
+        headers: {
+          'Cache-Control': 'no-store',
+          'X-Report-Cache': 'hit',
+          ...(rotatedCookie === null ? {} : { 'Set-Cookie': rotatedCookie }),
+        },
+      })
+    }
+
+    if (stream) {
+      const sse = createReportSseStream()
+      const heartbeat = setInterval(() => sse.ping(), 15_000)
+      // 客户端断开时停止上游抓取，避免流关了还在后台空跑
+      const abort = new AbortController()
+      const onAbort = () => abort.abort()
+      request.signal.addEventListener('abort', onAbort)
+      void (async () => {
+        let sessionRefreshed = false
+        try {
+          const load = () =>
+            fetchUserReport(context!.user.username, context!.accessToken, self, {
+              signal: abort.signal,
+              onProgress: (event: ReportProgressEvent) => sse.send('progress', event),
+            })
+          let report
+          try {
+            report = await load()
+          } catch (error) {
+            // 401：刷新一次再重试；已主动刷新过则不再重复轮换
+            if (!(error instanceof ReportUnauthorizedError) || context!.rotatedCookie !== null) {
+              throw error
+            }
+            await context!.refresh()
+            sessionRefreshed = true
+            report = await load()
+          }
+          await writeCachedReport(env.SPONSOR_WALL_KV, context!.user.username, today, report)
+          sse.send('done', { report, cache: 'miss', sessionRefreshed })
+        } catch (error) {
+          const detail = reportErrorDetail(error)
+          sse.send('error', { ...detail.body, status: detail.status })
+        } finally {
+          request.signal.removeEventListener('abort', onAbort)
+          clearInterval(heartbeat)
+          sse.close()
+        }
+      })()
+      return new Response(sse.stream, { headers: reportSseHeaders('miss', rotatedCookie) })
+    }
+
+    // 没有 stream 标记时保持原同步 JSON 行为，兼容旧版 PWA 缓存的前端
+    const load = () => fetchUserReport(context!.user.username, context!.accessToken, self)
+    let report
+    try {
+      report = await load()
+    } catch (error) {
+      if (!(error instanceof ReportUnauthorizedError) || context.rotatedCookie !== null) throw error
+      await context.refresh()
+      report = await load()
+    }
+    await writeCachedReport(env.SPONSOR_WALL_KV, context.user.username, today, report)
+    return Response.json(report, {
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Report-Cache': 'miss',
+        ...(context.rotatedCookie === null ? {} : { 'Set-Cookie': context.rotatedCookie }),
+      },
+    })
+  } catch (error) {
+    const headers =
+      context?.rotatedCookie === null || context === null
+        ? undefined
+        : { 'Set-Cookie': context.rotatedCookie }
+    return reportErrorResponse(error, headers)
   }
 }

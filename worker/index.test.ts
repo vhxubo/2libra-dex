@@ -12,6 +12,30 @@ function makeRequest(path: string): Request {
   return new Request(`https://example.com${path}`)
 }
 
+interface SseFrame {
+  event: string
+  data: Record<string, unknown> | null
+}
+
+async function readSse(response: Response): Promise<SseFrame[]> {
+  const body = await response.text()
+  return body
+    .split('\n\n')
+    .filter((frame) => frame.trim() !== '')
+    .map((frame) => {
+      let event = 'message'
+      let data = ''
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('data:')) data = line.slice(5).trim()
+      }
+      return {
+        event,
+        data: data === '' ? null : (JSON.parse(data) as Record<string, unknown>),
+      }
+    })
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -892,6 +916,207 @@ describe('GET /api/auth/reward-stats', () => {
           avatarUrl: 'https://r2.2libra.com/avatars/aa/alice.webp',
         },
       ],
+    })
+  })
+})
+
+describe('GET /api/auth/report', () => {
+  it('未登录返回 401', async () => {
+    const res = await worker.fetch(makeRequest('/api/auth/report'), authEnv)
+    expect(res.status).toBe(401)
+  })
+
+  it('缺少 read:me 时返回 403 insufficient_scope', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input)
+        if (url.includes('/me/notifications')) {
+          return new Response(JSON.stringify({ c: 1, code: 'insufficient_scope' }), { status: 403 })
+        }
+        if (url.endsWith('/users/jimmy')) {
+          return Response.json({ c: 0, d: { username: 'jimmy', level: 4 } })
+        }
+        return Response.json({ c: 0, d: [] })
+      }),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const res = await worker.fetch(
+      new Request('https://example.com/api/auth/report', {
+        headers: { cookie: `session=${token}` },
+      }),
+      authEnv,
+    )
+
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({
+      code: 'insufficient_scope',
+      required_scope: 'read:me',
+    })
+  })
+
+  it('同一天只生成一次：第二次请求直接复用 KV 缓存', async () => {
+    const store = new Map<string, string>()
+    const kvEnv = {
+      ...authEnv,
+      SPONSOR_WALL_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => {
+          store.set(key, value)
+        },
+      },
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input)
+      if (url.endsWith('/users/jimmy')) {
+        return Response.json({
+          c: 0,
+          d: { username: 'jimmy', level: 4, follower_count: 50, home_view: 1000 },
+        })
+      }
+      return Response.json({ c: 0, d: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read read:me read:economy',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const reportRequest = () =>
+      new Request('https://example.com/api/auth/report', {
+        headers: { cookie: `session=${token}` },
+      })
+
+    const first = await worker.fetch(reportRequest(), kvEnv)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('x-report-cache')).toBe('miss')
+    const firstBody = await first.json()
+    const callsAfterFirst = fetchMock.mock.calls.length
+    expect(callsAfterFirst).toBeGreaterThan(0)
+    expect([...store.keys()].some((key) => key.startsWith('report:day:v3:jimmy:'))).toBe(true)
+
+    const second = await worker.fetch(reportRequest(), kvEnv)
+    expect(second.status).toBe(200)
+    expect(second.headers.get('x-report-cache')).toBe('hit')
+    // 命中缓存后不再打上游，内容与第一次完全一致
+    expect(fetchMock.mock.calls).toHaveLength(callsAfterFirst)
+    expect(await second.json()).toEqual(firstBody)
+  })
+
+  it('stream 端点边抓边推 progress，最终推 done；命中缓存直接推完整报告', async () => {
+    const store = new Map<string, string>()
+    const kvEnv = {
+      ...authEnv,
+      SPONSOR_WALL_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => {
+          store.set(key, value)
+        },
+      },
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input)
+      if (url.endsWith('/users/jimmy')) {
+        return Response.json({ c: 0, d: { username: 'jimmy', level: 4 } })
+      }
+      return Response.json({ c: 0, d: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read read:me read:economy',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const streamRequest = () =>
+      new Request('https://example.com/api/auth/report/stream', {
+        headers: { cookie: `session=${token}` },
+      })
+
+    const first = await worker.fetch(streamRequest(), kvEnv)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('content-type')).toContain('text/event-stream')
+    expect(first.headers.get('x-report-cache')).toBe('miss')
+    const events = await readSse(first)
+    expect(events.some((event) => event.event === 'progress')).toBe(true)
+    expect(
+      events.some(
+        (event) => event.event === 'progress' && event.data?.stage === 'notifications',
+      ),
+    ).toBe(true)
+    const done = events.find((event) => event.event === 'done')
+    expect(done?.data).toMatchObject({ cache: 'miss' })
+    expect(done?.data?.report).toMatchObject({ username: 'jimmy' })
+    const callsAfterFirst = fetchMock.mock.calls.length
+
+    const second = await worker.fetch(streamRequest(), kvEnv)
+    expect(second.headers.get('x-report-cache')).toBe('hit')
+    const secondEvents = await readSse(second)
+    expect(secondEvents.map((event) => event.event)).toEqual(['done'])
+    expect(secondEvents[0]?.data).toMatchObject({ cache: 'hit' })
+    expect(fetchMock.mock.calls).toHaveLength(callsAfterFirst)
+  })
+
+  it('stream 端点认证失败仍是 HTTP 错误，scope 不足走 error 事件', async () => {
+    const anonymous = await worker.fetch(makeRequest('/api/auth/report/stream'), authEnv)
+    expect(anonymous.status).toBe(401)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input)
+        if (url.includes('/me/notifications')) {
+          return new Response(JSON.stringify({ c: 1, code: 'insufficient_scope' }), { status: 403 })
+        }
+        if (url.endsWith('/users/jimmy')) {
+          return Response.json({ c: 0, d: { username: 'jimmy', level: 4 } })
+        }
+        return Response.json({ c: 0, d: [] })
+      }),
+    )
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const res = await worker.fetch(
+      new Request('https://example.com/api/auth/report/stream', {
+        headers: { cookie: `session=${token}` },
+      }),
+      authEnv,
+    )
+    expect(res.status).toBe(200)
+    const error = (await readSse(res)).find((event) => event.event === 'error')
+    expect(error?.data).toMatchObject({
+      code: 'insufficient_scope',
+      required_scope: 'read:me',
     })
   })
 })

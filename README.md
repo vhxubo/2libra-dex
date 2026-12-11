@@ -262,13 +262,14 @@ pandora.json             # 潘多拉事件数据(构建时导入)
 update_data.py           # 数据导入脚本
 wrangler.jsonc           # Cloudflare Workers 部署配置(main + assets)
 worker/                  # Cloudflare Worker(登录 API 与 SPA 回退)
-  index.ts               # 路由:/api/auth/* 八个端点,其余转静态资产
+  index.ts               # 路由:/api/auth/* 各端点(登录、徽章、进展、互动、周报),其余转静态资产
   oauth.ts               # 2libra OAuth 调用(token 交换、拉取 /me)
   authorized.ts          # 会话令牌解析:解密密文、按需刷新、统一抛 SessionAuthError
   sessionRefresh.ts      # 刷新令牌并把轮换后的 refresh_token 封回会话 cookie(单飞)
   userBadges.ts          # 通过开放 API /v1/users/:name/badges 取已获得徽章 code
   userProgress.ts        # 通过 /v1/users/:name/about 取全量个人常量并归一化为数值
   activityStats.ts       # 通过金币流水聚合打赏去向 / 发出与收到的表态(分页、分块、排序)
+  report.ts              # 创作周报:通知 + 金币流水(含评论文本) + 我的帖子(正文 + 浏览与楼层)/评论 + 徽章 + 资料,按东八区切 7 天窗口
   sponsorWall/           # 赞助墙:服务端生成 SVG,上传走 2libra 图床
     routes.ts            # /api/sponsor-wall/* 路由、稳定地址、会话校验与冷却
     generate.ts          # 生成编排:扫流水 → 补头像 → 内联头像 → 渲染 SVG(三阶段边界回调进度)
@@ -320,6 +321,13 @@ src/
     InteractionsPage.tsx # 页面:四个方向的概览、tab 明细、排名、构成与说明
     components/KindPieChart.tsx # 去向构成环形饼图(Recharts)与图例
     *.test.ts(x)         # 单元测试与交互测试
+  features/report/       # 创作周报页(/report)
+    derive.ts            # 3 天 / 7 天窗口派生:产出、帖子表现、亲密度、关系、金币、徽章(纯函数)
+    wordCloud.ts         # 正文词云:窗口内帖子正文 + 金币流水评论分词、词频与字号(纯函数)
+    useReport.ts         # 周报数据层:解析 SSE 进度事件;本地只镜像当天这一份(最多 24 小时),跨零点失效
+    ReportPage.tsx       # 页面:一句话概览 + 七个区块 + 3/7 天切换
+    components/          # Charts(折线/柱状/环形/热力)、sections(区块)、Cards、PostPerformance(帖子明细与分区×日期)、RelationshipNetwork(React Flow 关系图)、WordCloud(@visx/wordcloud 正文词云)
+    *.test.ts(x)         # 派生口径与页面交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
   features/sponsor-wall/ # 赞助墙页(登录后先展示已有墙，可重新生成 → 下载或上传成固定链接)
     api.ts types.ts      # 接口调用与数据形状
@@ -337,6 +345,7 @@ src/
 | `/badges` | 徽章图鉴(首页,`/` 重定向至此) |
 | `/pandoras` | 潘多拉事件(纯表格,表头排序) |
 | `/interactions` | 互动统计(登录后:打赏给他人 / 他人打赏给我 / 我送出的表情 / 我收到的表情;旧路径 `/tips` 重定向至此) |
+| `/report` | 创作周报(登录后:近 3 天 / 近 7 天(不含今天)的产出、正文词云、帖子表现、沟通亲密度与关系网络、粉丝、金币与徽章) |
 | `/sponsor-wall` | 赞助墙(登录后展示已有墙，可重新生成、下载或上传) |
 | `/gif-maker` | GIF 工具 |
 | `/changelog` | 更新记录(按日期聚合的功能、修复与数据更新) |
@@ -397,6 +406,7 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
 | `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reward-in\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|receive_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、最多落点,收到类流水(`reward-in` / `reaction-in`)额外返回对手方榜单;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401。互动统计页(`/interactions`)四个方向都用这个端点,表情侧不带 `emoji` 参数(统计全部表情) |
 | `/api/auth/reward-stats` | GET | 旧路径,等价于 `activity-stats?type=reward`,保留给缓存了旧版前端(含 PWA)的浏览器 |
+| `/api/auth/report` | GET | 创作周报:一次抓齐近 7 天(不含今天,东八区)的通知、金币流水(`start_date`/`end_date`)、我的帖子/评论、徽章与资料;另对每个窗口内帖子用**匿名**请求补 `views` 与顶层楼层数(最多 40 篇、并发 4),避免带令牌读详情给自己帖子 +1 浏览;通知无日期筛选,按 `created_at` 倒序翻页到窗口起点(最多 20 页),流水最多 10 页;返回原始事件流由前端切 3/7 天;结果按「用户名 + 自然日」缓存进 KV,一天只生成一次;缺 `read:me` / `read:economy` 返回 403 `insufficient_scope`,单源失败降级并在 `errors` 里说明,无会话 401 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
 ### 已获得徽章(登录后)
@@ -449,6 +459,29 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 方向之间的口径不同:打赏支出与送出的表情只记录落点(帖子或评论),流水里没有被打赏 / 被表态的人,所以只有落点排名;收到的打赏与收到的表情带对手方(`from_user`,打赏缺失时退回文档里的 `reward_user`),因此能给出对方用户名。同一帖子或评论的多次互动会合并。榜单主指标随方向切换——打赏按金币排,表情按次数排,构成占比也用对应口径计算。去向构成用 Recharts 环形饼图(`components/KindPieChart.tsx`)呈现:圆环中心是构成合计,图例逐项给出笔数、金币与占比,分片配色取主题变量 `--color-chart-*`,深色模式自动换色。
 
 页面与徽章详情共用 `features/economy` 的数据层和同一份缓存(`2libra:activity-stats:{用户名}:reward:-`),收到的打赏、送出与收到的表情分别另存 `...:reward_in:-`、`...:reaction_out:-`、`...:reaction_in:-`;同一天内不会因为「先看面板再看页面」而重复扫描流水,缓存按自然日失效,跨零点重新统计一次,也可点「刷新」强制回源。四个方向分两批拉取(打赏两个方向先跑,表情两个方向等它们落定后再拉),避免四份流水同时翻页被上游限流;表情侧单独失败时只在对应 tab 内提示重试,不影响已拿到的打赏数据。未登录展示登录入口,缺少 `read:economy` / `read:me` 时引导授权(两个 scope 一起申请),两者都只读数据。
+
+### 创作周报(`/report`)
+
+把「通知 + 金币流水 + 我的帖子 / 评论 + 徽章 + 资料」拼成一份周报,窗口固定为**昨天往前 7 天**(东八区,不含今天),页面可在近 3 天 / 近 7 天之间切换——切换只在前端重算,不重复请求。
+
+为什么不含今天:金币流水是 T+1 落库,通知当天仍在累积;混进来会让同一份报告两次打开数字不一样。通知接口没有日期筛选,Worker 按 `created_at` 倒序翻页到窗口起点为止;金币流水直接用 `start_date` / `end_date` 由上游过滤。
+
+- **概览**:一句话 `这 7 天发了 X 帖、Y 条评论,被 Z 人回应,净赚 N 金币`,配发帖 / 评论 / 总字数 / 活跃天数四个指标。
+- **产出**:每日发帖与评论堆叠柱 + 收到回复折线、发帖节点环形图、7×24 创作时段热力、最长连续活跃天数(只算有发帖或评论的天)。
+- **正文词云**:只用两处现成文本——帖子列表接口自带的 `content` 正文,以及金币流水里的 `relate_comment` 评论;按当前 3 / 7 天窗口分词聚合,`@visx/wordcloud` 出图,字号按出现次数,最多 60 词。中文优先用浏览器原生 `Intl.Segmenter` 分词,词典没收录的连续单字再按二元组兜底,过滤链接、表情短码、标点、纯数字与高频虚词;不支持 Segmenter 的环境退回「英文词 + 中文二元组」。**不会为了词云逐帖抓评论正文,也不读全站评论时间线**;切窗口只重算词频,不额外请求。
+- **帖子表现**:每篇帖子一行,列出浏览、回复数(含楼中楼)、顶层楼数与回复率,可点开原文;汇总给出总浏览 / 总回复 / 总楼数 / 平均回复率,并用「分区 × 日期」矩阵做交叉分析,可在浏览 / 回复 / 楼数 / 发帖四种口径间切换,颜色越深数值越高。列表接口不返回浏览量,Worker 用匿名请求逐帖补一次详情,同时拿到浏览与 `extra.latest_comment_floor`(顶层楼层数),避免带令牌读详情给自己的帖子 +1 浏览;拿不到的显示「—」,不用 0 冒充。账号当前的累计值(主页浏览 / 粉丝 / 表态)与窗口差分已移除,不再展示。
+- **沟通**:按通知里的 `from_user` 聚合互动对象,亲密度加权(回复 / @ 3 分、收藏 2 分、表态 1 分、关注 2 分、打赏 2 分 + 金额/20 上限 8 分、互关 3 分),最高分归一化为 100,分「灵魂搭子 / 常来往 / 有互动 / 点头之交」四档;双向互动 = 互关或我打赏过对方(回复的目标作者接口不返回,因此「我评论了谁」不计入)。右侧用 React Flow 画**关系网络**:自己的头像居中,其他互动对象环形分布,越亲密头像越大、连线越短越粗,点头像可打开对方主页;最多显示 10 人,节点不可拖动,支持缩放与平移。
+- **关系**:新增粉丝**直接按对方的关注日期**统计——粉丝名单自带 `followed_at`,落在窗口内就算新增,名单被截断时再用 `type=follow` 通知补齐(按用户名去重);回关率用 `GET /me/follows/followers` 的 `is_following` 判定(只取前 100 人,未覆盖的显示未知),另给出当前粉丝总数。粉丝净增与我关注数变化已移除。
+- **金币**:收入 / 支出 / 净收益 / 节省 / 溢价支出。节省与溢价取流水 `discount_info` 的标价与实际扣费差额(徽章属性、潘多拉修正);收支按日画正负柱(收入红、支出绿),按 reason 汇总构成,打赏支出只按内容落点汇总(流水不返回收款人,因此不再展示「打赏给谁」),另列「收到打赏」的人。
+- **徽章与等级**:窗口内 `achieved_at` 落在区间里的新徽章、徽章总数、当前佩戴;等级取资料,升级次数与记录来自 `type=level_up` 通知。
+
+翻页上限(通知 20 页、流水 10 页、帖子 3 页、评论 2 页、粉丝 2 页)与单源降级都会在页面顶部的「数据覆盖提示」里如实列出,不会用部分数据冒充完整结果。
+
+**一天每人只生成一次**:窗口是 T+1 口径,当天再抓一遍数据也不会变,因此生成结果按「用户名 + 自然日」写进 KV(`report:day:v3:{用户名}:{YYYY-MM-DD}`,TTL 2 天),当天后续请求直接复用(响应头 `X-Report-Cache: hit`),不再重复打上游;跨零点自然换新。前端 `localStorage` 也只镜像当天这一份,最多保留 24 小时,不长期占用本地空间。
+
+**生成过程不阻塞页面**:前端走 `GET /api/auth/report/stream`(SSE),Worker 把七个数据源并发拉取(总耗时由最慢的一项决定,不再是七项相加),逐项推送 `progress` 事件(开始 / 翻页页码与已扫条数 / 逐帖补全进度 / 完成 / 失败),最后推 `done`(完整报告 + 缓存标记)或 `error`(带 HTTP 状态码与所需 scope,复用同一套授权提示);加载骨架实时显示「已完成 n/7」与当前阶段。原 `GET /api/auth/report` 同步 JSON 接口保留,供旧版 PWA 缓存的前端继续使用;客户端断开连接时中止上游抓取。
+
+评论数据**不做全量爬取**:只读「我的评论」列表(`GET /v1/users/:userName/replies`),按时间倒序取到窗口起点为止,遇到早于窗口起点的记录立刻停止,最多 2 页(100 条);不读全站评论时间线,评论超过 100 条时顶部提示覆盖范围。楼层数不再请求 `replies`:帖子详情 `GET /v1/topics/:short_id` 自带 `extra.latest_comment_floor`(顶层楼层数,与 `replies` 的 `total` 一致,楼中楼只计回复),Worker 匿名逐帖读一次详情同时拿浏览与楼层,最多 40 篇、并发 4。词云另用的「评论」来自金币流水的 `relate_comment` 字段,随流水按日期区间一次抓回;帖子正文随帖子列表一次抓回。两者都是现有请求的附加字段,不新增评论抓取。正文入库截到 4000 字、流水评论截到 1000 字,只为控住缓存体积。
 
 ### 个人数据缓存与刷新
 

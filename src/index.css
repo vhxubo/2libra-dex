@@ -35,6 +35,12 @@
   --color-chart-2: #0ea5e9;
   --color-chart-3: #f59e0b;
   --color-chart-4: #94a3b8;
+  --color-chart-5: #8b5cf6;
+  --color-chart-6: #14b8a6;
+
+  /* 金币收支遵循国内「红涨绿跌」：收入红、支出绿 */
+  --color-positive: #dc2626;
+  --color-negative: #16a34a;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -87,4 +93,9 @@
   --color-chart-2: #38bdf8;
   --color-chart-3: #fbbf24;
   --color-chart-4: #64748b;
+  --color-chart-5: #a78bfa;
+  --color-chart-6: #2dd4bf;
+
+  --color-positive: #f87171;
+  --color-negative: #4ade80;
 }
