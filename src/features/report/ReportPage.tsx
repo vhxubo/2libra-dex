@@ -121,6 +121,8 @@ function LoadingSkeleton({ progress }: { progress: ReportProgressState }) {
     (stage) => progress.stages[stage]?.status === 'done',
   ).length
   const latest = progress.latest
+  const position = progress.queuePosition ?? 0
+  const waiting = position > 0
   const detail =
     latest === null
       ? ''
@@ -144,7 +146,7 @@ function LoadingSkeleton({ progress }: { progress: ReportProgressState }) {
       </div>
       <div className="mx-auto max-w-xs">
         <div className="mb-2 flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>正在生成周报</span>
+          <span>{waiting ? '周报排队中' : '正在生成周报'}</span>
           <span>
             {completed}/{REPORT_STAGES.length}
           </span>
@@ -157,7 +159,9 @@ function LoadingSkeleton({ progress }: { progress: ReportProgressState }) {
         </div>
       </div>
       <p className="text-center text-xs text-muted-foreground">
-        {latest === null ? '正在连接周报服务…' : `${latest.label}${detail}`}
+        {waiting
+          ? (position === 1 ? '即将开始生成…' : `前面还有 ${position - 1} 份周报`)
+          : (latest === null ? '正在连接周报服务…' : `${latest.label}${detail}`)}
       </p>
     </div>
   )
@@ -165,9 +169,11 @@ function LoadingSkeleton({ progress }: { progress: ReportProgressState }) {
 
 export default function ReportPage() {
   const { status, login, loginAvailable } = useAuth()
-  const { data, loading, error, refresh, fetchedAt, progress } = useReport(true)
+  const { data, loading, error, refresh, regenerate, fetchedAt, progress } = useReport(true)
   const [days, setDays] = useState<ReportWindowDays>(7)
   const view = useMemo(() => (data === null ? null : deriveReport(data, days)), [data, days])
+  // 数据抓取失败时允许重算，分页和请求预算截断仍可复用。
+  const degraded = data?.degraded === true
 
   const startLogin = () => {
     void login({ economy: true, notifications: true }).catch(() => {})
@@ -291,7 +297,8 @@ export default function ReportPage() {
               </h3>
               <p>
                 窗口固定到昨天，当天数据不会再变，因此同一账号每天只生成一份并复用；
-                跨零点自动换新，手动刷新不会重算。
+                跨零点自动换新。只有数据源抓取失败的异常报告可以点「重新生成」重算并覆盖当天这份，
+                翻页截断不会因重算变多。
               </p>
             </div>
             <div>
@@ -332,19 +339,19 @@ export default function ReportPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <WindowTabs value={days} onChange={setDays} />
-          {status === 'authenticated' && view !== null && error === null && (
+          {status === 'authenticated' && degraded && view !== null && error === null && (
             <Button
               variant="outline"
               size="sm"
               className="h-9 gap-2 rounded-lg"
-              onClick={refresh}
+              onClick={regenerate}
               disabled={loading}
             >
               <RefreshCw
                 className={cn('size-3.5', loading && 'animate-spin motion-reduce:animate-none')}
                 aria-hidden
               />
-              刷新
+              重新生成
             </Button>
           )}
         </div>
@@ -360,6 +367,11 @@ export default function ReportPage() {
           )}
           <span className="rounded-md border border-border bg-card px-1.5 py-0.5">只统计到昨天</span>
           <span className="rounded-md border border-border bg-card px-1.5 py-0.5">每天只生成一次</span>
+          {degraded && (
+            <span className="rounded-md border border-amber-500/30 bg-amber-500/5 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
+              数据源有缺失，可重新生成
+            </span>
+          )}
         </div>
       )}
 

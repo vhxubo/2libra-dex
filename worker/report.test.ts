@@ -319,16 +319,24 @@ describe('当天报告缓存', () => {
   it('按「用户名 + 自然日」写入，用户名大小写不敏感', async () => {
     const kv = memoryKv()
     await writeCachedReport(kv, 'Jimmy', '2026-12-11', report as never)
-    expect(kv.store.has('report:day:v3:jimmy:2026-12-11')).toBe(true)
-    expect(reportCacheKey('Jimmy', '2026-12-11')).toBe('report:day:v3:jimmy:2026-12-11')
+    expect(kv.store.has('report:day:v4:jimmy:2026-12-11')).toBe(true)
+    expect(reportCacheKey('Jimmy', '2026-12-11')).toBe('report:day:v4:jimmy:2026-12-11')
     expect(await readCachedReport(kv, 'jimmy', '2026-12-11')).toMatchObject({
       username: 'jimmy',
       window: { start: '2026-12-04' },
     })
   })
 
+  it('读取时归一化 degraded，老缓存缺字段按正常报告处理', async () => {
+    const kv = memoryKv()
+    await writeCachedReport(kv, 'jimmy', '2026-12-11', { ...report, degraded: true } as never)
+    expect(await readCachedReport(kv, 'jimmy', '2026-12-11')).toMatchObject({ degraded: true })
+    await writeCachedReport(kv, 'jimmy', '2026-12-12', report as never)
+    expect(await readCachedReport(kv, 'jimmy', '2026-12-12')).toMatchObject({ degraded: false })
+  })
+
   it('换一天不再命中，缓存被写坏时也当作没有', async () => {
-    const kv = memoryKv({ 'report:day:v3:jimmy:2026-12-11': '{"broken":true}' })
+    const kv = memoryKv({ 'report:day:v4:jimmy:2026-12-11': '{"broken":true}' })
     expect(await readCachedReport(kv, 'jimmy', '2026-12-11')).toBeNull()
     await writeCachedReport(kv, 'jimmy', '2026-12-11', report as never)
     expect(await readCachedReport(kv, 'jimmy', '2026-12-12')).toBeNull()
@@ -482,15 +490,18 @@ describe('评论不做全量爬取', () => {
 })
 
 describe('并发抓取与进度事件', () => {
-  it('七个数据源同时发起，逐项上报 start / progress / done', async () => {
+  it('最多并发三个请求，七个数据源逐项上报进度', async () => {
     const routes = baseRoutes()
-    const startedAt: number[] = []
+    let active = 0
+    let peak = 0
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
-        startedAt.push(Date.now())
-        await new Promise((resolve) => setTimeout(resolve, 10))
+        active += 1
+        peak = Math.max(peak, active)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        active -= 1
         for (const [path, body] of Object.entries(routes)) {
           if (url.includes(path)) {
             return typeof body === 'function'
@@ -518,8 +529,42 @@ describe('并发抓取与进度事件', () => {
         (event) => event.stage === 'notifications' && event.status === 'progress' && event.page === 1,
       ),
     ).toBe(true)
-    // 串行要在 7 个源上累加至少 70ms；并发下首末请求几乎同时发出
-    expect(Math.max(...startedAt) - Math.min(...startedAt)).toBeLessThan(100)
+    expect(peak).toBe(3)
+  })
+
+  it('最重的分页先完成，再用 45 次预算里的余额补帖子详情', async () => {
+    const calls: string[] = []
+    const createdAt = '2026-12-09T02:00:00.000Z'
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const path = url.pathname.replace('/api/v1', '')
+      const page = Number(url.searchParams.get('page'))
+      calls.push(path)
+      expect(init?.redirect).toBe('error')
+      const ok = (d: unknown) => json({ c: 0, d })
+      const pages = { total: 2000, page, total_pages: 40 }
+      switch (path) {
+        case '/users/jimmy': return ok({ username: 'jimmy' })
+        case '/users/jimmy/badges': return ok([])
+        case '/me/notifications': return ok({ ...pages, list: [{ id: `n${page}`, type: 'reply', created_at: createdAt }] })
+        case '/me/coins/transactions': return ok({ ...pages, items: [{ id: `t${page}`, amount: 1, created_at: createdAt }] })
+        case '/users/jimmy/replies': return ok({ ...pages, items: [{ id: `c${page}`, created_at: createdAt }] })
+        case '/me/follows/followers': return ok({ ...pages, items: [{ username: 'alice', followed_at: createdAt }] })
+        case '/users/jimmy/topics': return ok({ ...pages, posts: Array.from({ length: 50 }, (_, i) => ({
+          short_id: `p${page}-${i}`, title: '帖子', created_at: createdAt,
+        })) })
+        default: return ok({ views: 8, extra: { latest_comment_floor: 2 } })
+      }
+    }))
+
+    const report = await fetchUserReport('jimmy', 'token', { username: 'jimmy' }, { now: NOW })
+    expect(calls).toHaveLength(45)
+    expect(calls.slice(39)).toEqual(Array.from({ length: 6 }, (_, i) => `/topics/p1-${i}`))
+    expect(report.posts).toHaveLength(150)
+    expect(report.posts.filter(({ views }) => views === 8)).toHaveLength(6)
+    expect(report.coverage.notifications).toMatchObject({ scanned: 20, truncated: true, error: null })
+    expect(report.errors).toContain('帖子表现最多补全最近 6 篇的浏览与楼数（请求额度）')
+    expect(report.degraded).toBe(false)
   })
 
   it('单源失败时其余数据照常返回，并把原因收进 errors', async () => {

@@ -27,6 +27,16 @@ export interface ChangelogDay {
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: '2026-12-11',
+    kind: 'fix',
+    title: '周报：只有异常报告可以重新生成',
+    changes: [
+      '缓存版本升到 v4，线上旧报告整体作废，旧键按原有 2 天 TTL 自动过期。',
+      '报告新增 degraded 标记：只有数据源抓取失败才算异常，翻页截断不算。',
+      '页面仅对异常报告显示「重新生成」，点击后带 force=1 重算并覆盖当天缓存；健康报告仍一天只生成一次，不会被反复打上游。',
+    ],
+  },
+  {
+    date: '2026-12-11',
     kind: 'feature',
     title: '周报新增帖子表现与关系网络',
     changes: [

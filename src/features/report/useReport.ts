@@ -4,6 +4,7 @@
  * 周报是 T+1 口径（窗口结束于昨天），服务端一天只生成一次，
  * 所以本地也只留当天这一份：跨零点自动失效，不长期占着 localStorage；
  * 手动刷新绕过本地缓存（服务端仍返回当天那一份）。
+ * 只有降级报告可以「重新生成」：绕过本地缓存，服务端确认报告降级后重新入队。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthContext'
@@ -51,10 +52,11 @@ export interface ReportProgress {
 /** latest 用于展示当前动作，stages 用于统计「已完成 n / 7」。 */
 export interface ReportProgressState {
   latest: ReportProgress | null
+  queuePosition: number | null
   stages: Partial<Record<ReportStage, ReportProgress>>
 }
 
-const EMPTY_PROGRESS: ReportProgressState = { latest: null, stages: {} }
+const EMPTY_PROGRESS: ReportProgressState = { latest: null, queuePosition: null, stages: {} }
 
 /** 本地只镜像「今天」这一份，最多留一天。 */
 const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000
@@ -90,7 +92,8 @@ function normalizeReport(value: unknown): UserReport | null {
 }
 
 const cache = createUserCache<UserReport>({
-  storagePrefix: '2libra:report',
+  // v4 包含 degraded 标记。
+  storagePrefix: '2libra:report:v4',
   maxAgeMs: CACHE_MAX_AGE_MS,
   isFresh: (record, now) => localDayOf(record.fetchedAt) === localDayOf(now),
   validate: normalizeReport,
@@ -135,13 +138,15 @@ async function jsonFailure(response: Response): Promise<Error> {
 /**
  * 走 SSE 端点读流式响应：progress 事件实时更新进度，done 事件带回完整报告。
  * 旧版 Worker 或测试替身直接回 JSON 时当作一份完整报告处理，保证灰度期间可用。
+ * force 只用于「异常报告重新生成」，由服务端确认当天结果是否允许重算。
  */
 async function fetchReport(
   force: boolean,
-  onProgress?: (event: ReportProgress) => void,
-  signal?: AbortSignal,
+  onProgress: (event: ReportProgress) => void,
+  onQueue: (position: number) => void,
+  signal: AbortSignal,
 ): Promise<UserReport> {
-  const response = await fetch('/api/auth/report/stream', {
+  const response = await fetch(`/api/auth/report/stream${force ? '?force=1' : ''}`, {
     cache: force ? 'no-store' : 'default',
     signal,
   })
@@ -170,10 +175,19 @@ async function fetchReport(
     }
     const handleEvent = (name: string, data: string): void => {
       if (settled) return
+      if (name === 'queue') {
+        try {
+          const event = JSON.parse(data) as { position?: number }
+          if (typeof event?.position === 'number') onQueue(event.position)
+        } catch {
+          // 单条队列状态坏掉不影响后续事件
+        }
+        return
+      }
       if (name === 'progress') {
         try {
           const event = JSON.parse(data) as ReportProgress
-          if (typeof event?.stage === 'string') onProgress?.(event)
+          if (typeof event?.stage === 'string') onProgress(event)
         } catch {
           // 单条进度坏掉不影响后续事件
         }
@@ -267,6 +281,8 @@ export interface ReportState {
   /** 生成中的实时进度；未在生成时为 null。 */
   progress: ReportProgressState
   refresh: () => void
+  /** 只给降级报告用：绕过服务端当天缓存重新生成并覆盖。 */
+  regenerate: () => void
 }
 
 function failureOf(error: unknown): ReportFailure {
@@ -290,15 +306,15 @@ export function useReport(enabled: boolean): ReportState {
   const [progress, setProgress] = useState<ReportProgressState>(EMPTY_PROGRESS)
   const abortRef = useRef<AbortController | null>(null)
 
-  // 组件卸载时中止仍在进行的 SSE，避免后台继续抓取
+  // 组件卸载时关闭本次查看的 SSE，已入队的共享任务仍可继续
   useEffect(() => () => abortRef.current?.abort(), [])
 
   const load = useCallback(
-    async (force: boolean) => {
+    async (bypassLocal: boolean, bypassServer = false) => {
       if (username === null) return
       const key = username.toLowerCase()
       const cached = cache.read(key)
-      if (cached !== null && !force) {
+      if (cached !== null && !bypassLocal) {
         setData(cached.data)
         setFetchedAt(cached.fetchedAt)
       }
@@ -307,14 +323,16 @@ export function useReport(enabled: boolean): ReportState {
       const controller = new AbortController()
       abortRef.current = controller
       try {
-        const record = await cache.load(key, force ? 'force' : 'background', 0, () =>
+        const record = await cache.load(key, bypassLocal ? 'force' : 'background', 0, () =>
           fetchReport(
-            force,
+            bypassServer,
             (event) =>
               setProgress((prev) => ({
+                ...prev,
                 latest: event,
                 stages: { ...prev.stages, [event.stage]: event },
               })),
+            (position) => setProgress((prev) => ({ ...prev, queuePosition: position })),
             controller.signal,
           ),
         )
@@ -323,7 +341,7 @@ export function useReport(enabled: boolean): ReportState {
         setError(null)
       } catch (caught) {
         // 有旧数据时后台失败静默保留，不打断浏览
-        if (cached === null) setError(failureOf(caught))
+        if (cached === null || bypassServer) setError(failureOf(caught))
       } finally {
         if (abortRef.current === controller) abortRef.current = null
         setLoading(false)
@@ -345,6 +363,10 @@ export function useReport(enabled: boolean): ReportState {
     void load(true)
   }, [load])
 
+  const regenerate = useCallback(() => {
+    void load(true, true)
+  }, [load])
+
   return {
     data: enabled && status === 'authenticated' ? data : null,
     loading: enabled && status === 'authenticated' && loading,
@@ -352,5 +374,6 @@ export function useReport(enabled: boolean): ReportState {
     fetchedAt,
     progress: enabled && status === 'authenticated' ? progress : EMPTY_PROGRESS,
     refresh,
+    regenerate,
   }
 }

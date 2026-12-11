@@ -117,6 +117,8 @@ export interface UserReport {
   badges: ReportBadge[]
   followers: ReportFollower[]
   errors: string[]
+  /** 数据源抓取失败标记；只有异常报告才提供「重新生成」。老缓存可能没有该字段。 */
+  degraded?: boolean
   coverage: {
     notifications: ReportCoverage
     coins: ReportCoverage

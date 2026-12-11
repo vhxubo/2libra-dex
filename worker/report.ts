@@ -18,7 +18,7 @@
  * `relate_comment` 评论。不为了词云去逐帖抓 `replies` 正文，也不读全站评论时间线。
  *
  * 一天只生成一次：窗口是 T+1 口径，当天再抓一遍数据也不会变，
- * 因此把生成结果按「用户名 + 自然日」写进 KV（TTL 2 天），当天后续请求直接复用。
+ * 因此把生成结果按「用户名 + 自然日」缓存 2 天，当天后续请求直接复用。
  */
 
 const API_BASE = 'https://2libra.com/api/v1'
@@ -44,8 +44,10 @@ const MAX_FOLLOWER_PAGES = 2
  * 7 天内正常发帖量远低于 40，超过时只补最近的 40 篇并在页面提示。
  */
 const MAX_POST_STATS = 40
-/** 补帖子数据时的并发数：太高会触发匿名读限流（每路由 60 次/分钟）。 */
-const POST_STATS_CONCURRENCY = 4
+/** 限制报告生成时尚未读完响应的 2libra 请求数。 */
+const REPORT_CONCURRENCY = 3
+/** 给 Worker Free 的 50 次子请求上限留出余量。 */
+export const REPORT_FETCH_LIMIT = 45
 /** 报告窗口固定 7 天；前端在 3 / 7 天之间切换。 */
 export const REPORT_WINDOW_DAYS = 7
 /** 帖子正文入库上限：词云只需要文本，控住 KV 体积。 */
@@ -56,8 +58,8 @@ const MAX_TRANSACTION_COMMENT_CHARS = 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 东八区偏移：上游所有「天」的口径都是 +08:00。 */
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
-/** 当天报告缓存：只留「用户名 + 自然日」一份，跨天自然失效。v3 起正文与流水评论随报告入库。 */
-const REPORT_CACHE_PREFIX = 'report:day:v3:'
+/** 当天报告缓存：只留「用户名 + 自然日」一份，跨天自然失效。v4 起带 degraded 标记，旧版缓存整体作废。 */
+const REPORT_CACHE_PREFIX = 'report:day:v4:'
 const REPORT_CACHE_TTL_SECONDS = 60 * 60 * 48
 
 /** 周报的七个数据源；进度事件按这个集合展示「已完成 n / 7」。 */
@@ -252,6 +254,8 @@ export interface UserReport {
   followers: ReportFollower[]
   /** 单个数据源降级时的人类可读原因；为空表示全部成功。 */
   errors: string[]
+  /** 是否有数据源抓取失败（不含翻页截断）。异常报告才值得手动重新生成。 */
+  degraded: boolean
   coverage: {
     notifications: ReportCoverage
     coins: ReportCoverage
@@ -424,11 +428,34 @@ interface RequestOptions {
   accessToken: string | null
   what: string
   requiredScope?: string
-  /** 客户端断开时中止上游请求，避免流式生成继续空跑。 */
-  signal?: AbortSignal
 }
 
-async function apiGet<T>(path: string, options: RequestOptions): Promise<T> {
+interface ReportBudget {
+  remaining: number
+}
+
+type ReportGet = <T>(path: string, options: RequestOptions) => Promise<T>
+
+function limitReportRequests(budget: ReportBudget, signal: AbortSignal): ReportGet {
+  let active = 0
+  const waiting: Array<() => void> = []
+  return async <T>(path: string, options: RequestOptions): Promise<T> => {
+    if (active < REPORT_CONCURRENCY) active += 1
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      signal.throwIfAborted()
+      if (budget.remaining <= 0) throw new ReportUnavailableError('周报已达请求上限')
+      budget.remaining -= 1
+      return await apiGet<T>(path, options, signal)
+    } finally {
+      const next = waiting.shift()
+      if (next === undefined) active -= 1
+      else next()
+    }
+  }
+}
+
+async function apiGet<T>(path: string, options: RequestOptions, signal: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -436,12 +463,20 @@ async function apiGet<T>(path: string, options: RequestOptions): Promise<T> {
         options.accessToken === null
           ? undefined
           : { Authorization: `Bearer ${options.accessToken}` },
-      signal: options.signal,
+      signal,
+      redirect: 'error',
     })
-  } catch {
-    throw new ReportUnavailableError('无法连接 2libra 开放 API')
+  } catch (error) {
+    // 客户端断开（SSE 关流）是 AbortError，不该伪装成"连不上 API"；
+    // 其余异常（连接重置 / DNS / CF subrequest 超限等）记录原始原因后再兜底，
+    // 否则线上日志里只剩一句笼统文案，无法定位。
+    signal.throwIfAborted()
+    const cause = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+    console.error(`[report] 请求 2libra 失败 ${path}: ${cause}`)
+    throw new ReportUnavailableError('无法连接 2libra 开放 API，请稍后重试')
   }
   const envelope = (await response.json().catch(() => null)) as ApiEnvelope<T> | null
+  signal.throwIfAborted()
   if (response.status === 401) throw new ReportUnauthorizedError('2libra 登录态已过期')
   if (response.status === 403) {
     if (envelope?.code === 'insufficient_scope') {
@@ -544,7 +579,7 @@ function notificationFromRaw(value: unknown): ReportNotification | null {
 async function fetchNotifications(
   accessToken: string,
   startUtc: number,
-  signal?: AbortSignal,
+  get: ReportGet,
   onPage?: (page: number, scanned: number) => void,
 ): Promise<{ items: ReportNotification[]; coverage: ReportCoverage }> {
   const items: ReportNotification[] = []
@@ -552,9 +587,9 @@ async function fetchNotifications(
   let page = 1
   let done = false
   while (!done && page <= MAX_NOTIFICATION_PAGES) {
-    const data = await apiGet<RawPage & { list?: unknown; items?: unknown }>(
+    const data = await get<RawPage & { list?: unknown; items?: unknown }>(
       `/me/notifications?page=${page}&limit=${UPSTREAM_PAGE_SIZE}`,
-      { accessToken, what: '通知', requiredScope: 'read:me', signal },
+      { accessToken, what: '通知', requiredScope: 'read:me' },
     )
     const list = Array.isArray(data.list) ? data.list : Array.isArray(data.items) ? data.items : []
     const totalPages = pageInfo(data, list.length).totalPages
@@ -647,7 +682,7 @@ async function fetchTransactions(
   accessToken: string,
   window: { start: string; end: string },
   self: { id?: string; username?: string },
-  signal?: AbortSignal,
+  get: ReportGet,
   onPage?: (page: number, scanned: number) => void,
 ): Promise<{ items: ReportTransaction[]; coverage: ReportCoverage }> {
   const items: ReportTransaction[] = []
@@ -655,9 +690,9 @@ async function fetchTransactions(
   let page = 1
   let done = false
   while (!done && page <= MAX_COIN_PAGES) {
-    const data = await apiGet<RawPage & { items?: unknown }>(
+    const data = await get<RawPage & { items?: unknown }>(
       `/me/coins/transactions?start_date=${window.start}&end_date=${window.end}&page=${page}`,
-      { accessToken, what: '金币流水', requiredScope: 'read:economy', signal },
+      { accessToken, what: '金币流水', requiredScope: 'read:economy' },
     )
     const list = Array.isArray(data.items) ? data.items : []
     const totalPages = pageInfo(data, list.length).totalPages
@@ -712,9 +747,9 @@ function postFromRaw(value: unknown): ReportPost | null {
 }
 
 /** 可选读：失败（401 / 403 / 上游异常）时返回 null，不打断整份报告。 */
-async function apiGetOptional<T>(path: string, options: RequestOptions): Promise<T | null> {
+async function apiGetOptional<T>(get: ReportGet, path: string, options: RequestOptions): Promise<T | null> {
   try {
-    return await apiGet<T>(path, options)
+    return await get<T>(path, options)
   } catch (error) {
     if (
       error instanceof ReportUnauthorizedError ||
@@ -744,12 +779,11 @@ interface PostStats {
  * 请求走匿名：带令牌读详情可能给帖子 +1 浏览，周报不应该改自己的数据。
  * `extra.latest_comment_floor` 是顶层楼层数（楼中楼只增加 comment_count，不增加楼层）。
  */
-async function fetchPostStats(shortId: string, signal?: AbortSignal): Promise<PostStats> {
+async function fetchPostStats(shortId: string, get: ReportGet): Promise<PostStats> {
   const id = encodeURIComponent(shortId)
-  const detail = await apiGetOptional<RawPostDetail>(`/topics/${id}`, {
+  const detail = await apiGetOptional<RawPostDetail>(get, `/topics/${id}`, {
     accessToken: null,
     what: '帖子详情',
-    signal,
   })
   return {
     views: asNumber(detail?.views),
@@ -786,18 +820,17 @@ async function fetchPosts(
   accessToken: string,
   username: string,
   startUtc: number,
-  signal?: AbortSignal,
+  get: ReportGet,
   onPage?: (page: number, scanned: number) => void,
-  onStats?: (completed: number, total: number) => void,
-): Promise<{ items: ReportPost[]; coverage: ReportCoverage; warnings: string[] }> {
+): Promise<{ items: ReportPost[]; coverage: ReportCoverage }> {
   const items: ReportPost[] = []
   let truncated = false
   let page = 1
   let done = false
   while (!done && page <= MAX_POST_PAGES) {
-    const data = await apiGet<RawPage & { posts?: unknown }>(
+    const data = await get<RawPage & { posts?: unknown }>(
       `/users/${encodeURIComponent(username)}/topics?page=${page}&limit=${UPSTREAM_PAGE_SIZE}`,
-      { accessToken, what: '我的帖子', signal },
+      { accessToken, what: '我的帖子' },
     )
     const list = Array.isArray(data.posts) ? data.posts : []
     const totalPages = pageInfo(data, list.length).totalPages
@@ -818,19 +851,27 @@ async function fetchPosts(
   }
   if (!done) truncated = true
 
+  return { items, coverage: { scanned: items.length, truncated, error: null } }
+}
+
+async function enrichPosts(
+  items: ReportPost[],
+  get: ReportGet,
+  remaining: number,
+  onStats: (completed: number, total: number) => void,
+): Promise<{ warnings: string[]; failed: number }> {
   const warnings: string[] = []
-  const target = items.slice(0, MAX_POST_STATS)
-  if (items.length > MAX_POST_STATS) {
-    warnings.push(`帖子表现只补全了最近 ${MAX_POST_STATS} 篇的浏览与楼数`)
+  const target = items.slice(0, Math.min(MAX_POST_STATS, remaining))
+  if (items.length > target.length) {
+    warnings.push(`帖子表现最多补全最近 ${target.length} 篇的浏览与楼数（请求额度）`)
   }
   let failed = 0
-  const stats = await mapWithLimit(target, POST_STATS_CONCURRENCY, async (post) => {
-    const result = await fetchPostStats(post.shortId, signal).catch(() => null)
-    if (result === null || (result.views === null && result.floors === null)) failed += 1
+  const stats = await mapWithLimit(target, REPORT_CONCURRENCY, async (post) => {
+    const result = await fetchPostStats(post.shortId, get)
+    if (result.views === null && result.floors === null) failed += 1
     return result
   }, onStats)
   stats.forEach((stat, index) => {
-    if (stat === null) return
     const post = target[index]
     if (stat.views !== null) post.views = stat.views
     if (stat.floors !== null) post.floors = stat.floors
@@ -840,7 +881,7 @@ async function fetchPosts(
     warnings.push(`${failed} 篇帖子的浏览或楼数获取失败，已按缺失展示`)
   }
 
-  return { items, coverage: { scanned: items.length, truncated, error: null }, warnings }
+  return { warnings, failed }
 }
 
 interface RawReply {
@@ -883,7 +924,7 @@ async function fetchComments(
   accessToken: string,
   username: string,
   startUtc: number,
-  signal?: AbortSignal,
+  get: ReportGet,
   onPage?: (page: number, scanned: number) => void,
 ): Promise<{ items: ReportComment[]; coverage: ReportCoverage }> {
   const items: ReportComment[] = []
@@ -891,9 +932,9 @@ async function fetchComments(
   let page = 1
   let done = false
   while (!done && page <= MAX_REPLY_PAGES) {
-    const data = await apiGet<RawPage & { items?: unknown }>(
+    const data = await get<RawPage & { items?: unknown }>(
       `/users/${encodeURIComponent(username)}/replies?page=${page}&limit=${UPSTREAM_PAGE_SIZE}`,
-      { accessToken, what: '我的评论', signal },
+      { accessToken, what: '我的评论' },
     )
     const list = Array.isArray(data.items) ? data.items : []
     const totalPages = pageInfo(data, list.length).totalPages
@@ -963,12 +1004,11 @@ function badgeFromRaw(value: unknown): ReportBadge | null {
 async function fetchBadges(
   accessToken: string,
   username: string,
-  signal?: AbortSignal,
+  get: ReportGet,
 ): Promise<ReportBadge[]> {
-  const data = await apiGet<unknown[]>(`/users/${encodeURIComponent(username)}/badges`, {
+  const data = await get<unknown[]>(`/users/${encodeURIComponent(username)}/badges`, {
     accessToken,
     what: '徽章',
-    signal,
   })
   return data.flatMap((item) => {
     const badge = badgeFromRaw(item)
@@ -991,7 +1031,7 @@ function followerFromRaw(value: unknown): ReportFollower | null {
 
 async function fetchFollowers(
   accessToken: string,
-  signal?: AbortSignal,
+  get: ReportGet,
   onPage?: (page: number, scanned: number) => void,
 ): Promise<{ items: ReportFollower[]; coverage: ReportCoverage }> {
   const items: ReportFollower[] = []
@@ -999,9 +1039,9 @@ async function fetchFollowers(
   let page = 1
   let done = false
   while (!done && page <= MAX_FOLLOWER_PAGES) {
-    const data = await apiGet<RawPage & { items?: unknown }>(
+    const data = await get<RawPage & { items?: unknown }>(
       `/me/follows/followers?page=${page}&limit=${UPSTREAM_PAGE_SIZE}`,
-      { accessToken, what: '粉丝名单', requiredScope: 'read:me', signal },
+      { accessToken, what: '粉丝名单', requiredScope: 'read:me' },
     )
     const list = Array.isArray(data.items) ? data.items : []
     const totalPages = pageInfo(data, list.length).totalPages
@@ -1067,7 +1107,9 @@ export async function readCachedReport(
   } catch {
     return null
   }
-  return isUserReport(parsed) ? parsed : null
+  if (!isUserReport(parsed)) return null
+  // 老缓存没有 degraded 字段时按「正常」处理；缓存前缀升版后正常不会有这种数据。
+  return { ...parsed, degraded: parsed.degraded === true }
 }
 
 /** 写当天的报告；失败只影响下次是否重算，不影响本次响应。 */
@@ -1093,6 +1135,7 @@ export async function writeCachedReport(
 
 export interface FetchReportOptions {
   now?: number
+  budget?: ReportBudget
   /** 进度回调：每个数据源开始 / 翻页 / 完成 / 失败时触发；回调抛错不影响抓取。 */
   onProgress?: (event: ReportProgressEvent) => void
   /** 客户端断开时中止上游请求。 */
@@ -1105,8 +1148,8 @@ interface Settled<T> {
 }
 
 /**
- * 抓取一份完整报告。七个数据源并发请求：冷缓存时总耗时取「最慢的一项」，
- * 而不是七项相加；各源内部翻页仍需顺序判断窗口边界。
+ * 七个核心数据源共享请求池，各源按顺序翻页以判断窗口边界。
+ * 核心数据齐备后，才使用剩余请求预算补帖子详情。
  * 单个源失败仍降级到 coverage.error，只有登录态 / scope 问题会让整份失败。
  */
 export async function fetchUserReport(
@@ -1118,7 +1161,10 @@ export async function fetchUserReport(
   const now = options.now ?? Date.now()
   const window = reportWindow(now)
   const startUtc = shanghaiDayStart(window.start)
-  const signal = options.signal
+  const abort = new AbortController()
+  const signal = options.signal === undefined ? abort.signal : AbortSignal.any([abort.signal, options.signal])
+  const budget = options.budget ?? { remaining: REPORT_FETCH_LIMIT }
+  const get = limitReportRequests(budget, signal)
   const emit = (event: ReportProgressEvent): void => {
     try {
       options.onProgress?.(event)
@@ -1137,18 +1183,19 @@ export async function fetchUserReport(
     fallback: T,
     run: (progress: (extra: Partial<ReportProgressEvent>) => void) => Promise<T>,
     required = false,
+    deferDone = false,
   ): Promise<Settled<T>> => {
     emit({ stage: key, status: 'start', label })
     try {
       const value = await run((extra) =>
         emit({ stage: key, status: 'progress', label, ...extra }),
       )
-      emit({ stage: key, status: 'done', label })
+      if (!deferDone) emit({ stage: key, status: 'done', label })
       return { value, error: null }
     } catch (error) {
       const message = error instanceof Error ? error.message : '获取失败'
       emit({ stage: key, status: 'error', label, message })
-      if (signal?.aborted) throw error
+      if (signal.aborted) throw error
       if (
         required ||
         error instanceof ReportUnauthorizedError ||
@@ -1162,6 +1209,59 @@ export async function fetchUserReport(
 
   const emptyCoverage = (): ReportCoverage => ({ scanned: 0, truncated: false, error: null })
 
+  const stages = [
+    stage('profile', '账号资料', null as unknown, () =>
+      get<unknown>(`/users/${encodeURIComponent(username)}`, {
+        accessToken,
+        what: '用户资料',
+      }),
+    true),
+    stage('badges', '徽章', [] as ReportBadge[], () =>
+      fetchBadges(accessToken, username, get),
+    ),
+    stage('notifications', '通知', {
+      items: [] as ReportNotification[],
+      coverage: emptyCoverage(),
+    }, (progress) =>
+      fetchNotifications(accessToken, startUtc, get, (page, scanned) =>
+        progress({ page, scanned }),
+      ),
+    ),
+    stage('coins', '金币流水', {
+      items: [] as ReportTransaction[],
+      coverage: emptyCoverage(),
+    }, (progress) =>
+      fetchTransactions(accessToken, window, self, get, (page, scanned) =>
+        progress({ page, scanned }),
+      ),
+    ),
+    stage('posts', '我的帖子', {
+      items: [] as ReportPost[],
+      coverage: emptyCoverage(),
+    }, (progress) =>
+      fetchPosts(
+        accessToken,
+        username,
+        startUtc,
+        get,
+        (page, scanned) => progress({ page, scanned }),
+      ),
+    false, true),
+    stage('comments', '我的评论', {
+      items: [] as ReportComment[],
+      coverage: emptyCoverage(),
+    }, (progress) =>
+      fetchComments(accessToken, username, startUtc, get, (page, scanned) =>
+        progress({ page, scanned }),
+      ),
+    ),
+    stage('followers', '粉丝名单', {
+      items: [] as ReportFollower[],
+      coverage: emptyCoverage(),
+    }, (progress) =>
+      fetchFollowers(accessToken, get, (page, scanned) => progress({ page, scanned })),
+    ),
+  ] as const
   const [
     profileResult,
     badgesResult,
@@ -1170,62 +1270,18 @@ export async function fetchUserReport(
     postsResult,
     commentsResult,
     followersResult,
-  ] = await Promise.all([
-    stage('profile', '账号资料', null as unknown, () =>
-      apiGet<unknown>(`/users/${encodeURIComponent(username)}`, {
-        accessToken,
-        what: '用户资料',
-        signal,
-      }),
-    true),
-    stage('badges', '徽章', [] as ReportBadge[], () =>
-      fetchBadges(accessToken, username, signal),
-    ),
-    stage('notifications', '通知', {
-      items: [] as ReportNotification[],
-      coverage: emptyCoverage(),
-    }, (progress) =>
-      fetchNotifications(accessToken, startUtc, signal, (page, scanned) =>
-        progress({ page, scanned }),
-      ),
-    ),
-    stage('coins', '金币流水', {
-      items: [] as ReportTransaction[],
-      coverage: emptyCoverage(),
-    }, (progress) =>
-      fetchTransactions(accessToken, window, self, signal, (page, scanned) =>
-        progress({ page, scanned }),
-      ),
-    ),
-    stage('posts', '我的帖子', {
-      items: [] as ReportPost[],
-      coverage: emptyCoverage(),
-      warnings: [] as string[],
-    }, (progress) =>
-      fetchPosts(
-        accessToken,
-        username,
-        startUtc,
-        signal,
-        (page, scanned) => progress({ page, scanned }),
-        (completed, total) => progress({ completed, total }),
-      ),
-    ),
-    stage('comments', '我的评论', {
-      items: [] as ReportComment[],
-      coverage: emptyCoverage(),
-    }, (progress) =>
-      fetchComments(accessToken, username, startUtc, signal, (page, scanned) =>
-        progress({ page, scanned }),
-      ),
-    ),
-    stage('followers', '粉丝名单', {
-      items: [] as ReportFollower[],
-      coverage: emptyCoverage(),
-    }, (progress) =>
-      fetchFollowers(accessToken, signal, (page, scanned) => progress({ page, scanned })),
-    ),
-  ])
+  ] = await Promise.all(stages).catch(async (error: unknown) => {
+    abort.abort()
+    await Promise.allSettled(stages)
+    throw error
+  })
+  signal.throwIfAborted()
+
+  // 先完成所有核心数据源，再把剩余预算用于逐帖详情。
+  const postStats = await enrichPosts(postsResult.value.items, get, budget.remaining, (completed, total) =>
+    emit({ stage: 'posts', status: 'progress', label: '我的帖子', completed, total }),
+  )
+  if (postsResult.error === null) emit({ stage: 'posts', status: 'done', label: '我的帖子' })
 
   const profile = profileFromRaw(profileResult.value, username)
   const badges = badgesResult.value
@@ -1240,7 +1296,6 @@ export async function fetchUserReport(
   const posts = {
     items: postsResult.value.items,
     coverage: { ...postsResult.value.coverage, error: postsResult.error },
-    warnings: postsResult.value.warnings,
   }
   const comments = {
     items: commentsResult.value.items,
@@ -1250,17 +1305,15 @@ export async function fetchUserReport(
     items: followersResult.value.items,
     coverage: { ...followersResult.value.coverage, error: followersResult.error },
   }
-  const failures = [
-    ...[
-      badgesResult.error,
-      notificationsResult.error,
-      coinsResult.error,
-      postsResult.error,
-      commentsResult.error,
-      followersResult.error,
-    ].filter((error): error is string => error !== null),
-    ...posts.warnings,
-  ]
+  const sourceFailures = [
+    badgesResult.error,
+    notificationsResult.error,
+    coinsResult.error,
+    postsResult.error,
+    commentsResult.error,
+    followersResult.error,
+  ].filter((error): error is string => error !== null)
+  const failures = [...sourceFailures, ...postStats.warnings]
 
   return {
     username,
@@ -1274,6 +1327,7 @@ export async function fetchUserReport(
     badges,
     followers: followers.items,
     errors: failures,
+    degraded: sourceFailures.length > 0 || postStats.failed > 0,
     coverage: {
       notifications: notifications.coverage,
       coins: coins.coverage,

@@ -324,8 +324,8 @@ src/
   features/report/       # 创作周报页(/report)
     derive.ts            # 3 天 / 7 天窗口派生:产出、帖子表现、亲密度、关系、金币、徽章(纯函数)
     wordCloud.ts         # 正文词云:窗口内帖子正文 + 金币流水评论分词、词频与字号(纯函数)
-    useReport.ts         # 周报数据层:解析 SSE 进度事件;本地只镜像当天这一份(最多 24 小时),跨零点失效
-    ReportPage.tsx       # 页面:一句话概览 + 七个区块 + 3/7 天切换
+    useReport.ts         # 周报数据层:解析 SSE 进度事件;本地只镜像当天这一份(最多 24 小时),跨零点失效;regenerate 带 force=1 绕过服务端当天缓存
+    ReportPage.tsx       # 页面:一句话概览 + 七个区块 + 3/7 天切换;仅降级报告显示「重新生成」
     components/          # Charts(折线/柱状/环形/热力)、sections(区块)、Cards、PostPerformance(帖子明细与分区×日期)、RelationshipNetwork(React Flow 关系图)、WordCloud(@visx/wordcloud 正文词云)
     *.test.ts(x)         # 派生口径与页面交互测试
   features/pandora/      # 潘多拉事件业务模块(结构同上,纯表格视图)
@@ -406,7 +406,8 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 | `/api/auth/user-progress` | GET | 登录用户的全量数值常量,带令牌代理 `GET /api/v1/users/:userName/about` 的 `achievement_count` + `constantsLabel`,字符串数字归一化为 number,401 时刷新令牌后重试并轮换 cookie,403 insufficient_scope 时降级匿名读公开介绍(私有介绍则 401 要求重新授权),授权链失效时清 cookie 并返回 401,无会话 401 |
 | `/api/auth/activity-stats` | GET | 互动明细:`type=reward\|reward-in\|reaction-out\|reaction-in` 分别对应 `reason=send_reward\|receive_reward\|send_reaction\|get_reaction`,`emoji=heart\|link` 只统计某一类表态;一次扫描 40 页(2000 笔)并聚合帖子/评论构成、最多落点,收到类流水(`reward-in` / `reaction-in`)额外返回对手方榜单;`page`/`type`/`emoji` 非法 400,缺 `read:economy` 403 `insufficient_scope`,401 时刷新令牌后重试,无会话 401。互动统计页(`/interactions`)四个方向都用这个端点,表情侧不带 `emoji` 参数(统计全部表情) |
 | `/api/auth/reward-stats` | GET | 旧路径,等价于 `activity-stats?type=reward`,保留给缓存了旧版前端(含 PWA)的浏览器 |
-| `/api/auth/report` | GET | 创作周报:一次抓齐近 7 天(不含今天,东八区)的通知、金币流水(`start_date`/`end_date`)、我的帖子/评论、徽章与资料;另对每个窗口内帖子用**匿名**请求补 `views` 与顶层楼层数(最多 40 篇、并发 4),避免带令牌读详情给自己帖子 +1 浏览;通知无日期筛选,按 `created_at` 倒序翻页到窗口起点(最多 20 页),流水最多 10 页;返回原始事件流由前端切 3/7 天;结果按「用户名 + 自然日」缓存进 KV,一天只生成一次;缺 `read:me` / `read:economy` 返回 403 `insufficient_scope`,单源失败降级并在 `errors` 里说明,无会话 401 |
+| `/api/auth/report` | GET | 返回近 7 天的创作周报 JSON，入队规则与 SSE 端点相同；缺少权限返回 403 `insufficient_scope`，无会话返回 401。 |
+| `/api/auth/report/stream` | GET | 流式返回排队位置、生成进度和结果。只有降级报告允许带 `force=1` 重新生成。 |
 | `/api/auth/logout` | POST | 清除会话 cookie |
 
 ### 已获得徽章(登录后)
@@ -477,11 +478,13 @@ Worker 端点(`worker/index.ts`,同源 `/api/auth/*`):
 
 翻页上限(通知 20 页、流水 10 页、帖子 3 页、评论 2 页、粉丝 2 页)与单源降级都会在页面顶部的「数据覆盖提示」里如实列出,不会用部分数据冒充完整结果。
 
-**一天每人只生成一次**:窗口是 T+1 口径,当天再抓一遍数据也不会变,因此生成结果按「用户名 + 自然日」写进 KV(`report:day:v3:{用户名}:{YYYY-MM-DD}`,TTL 2 天),当天后续请求直接复用(响应头 `X-Report-Cache: hit`),不再重复打上游;跨零点自然换新。前端 `localStorage` 也只镜像当天这一份,最多保留 24 小时,不长期占用本地空间。
+**每天按账号复用**。Worker 使用 SQLite Durable Object `REPORT_QUEUE` 按「用户名 + 上海自然日」合并任务并缓存结果（保留 48 小时）。健康报告直接复用（`X-Report-Cache: hit`），只有降级报告允许通过 `?force=1` 重新生成。前端 `localStorage` 最多镜像当天报告 24 小时。部署时 Wrangler 的 `report-queue-v1` migration 会创建队列，生产环境的周报缓存由此前的 KV 切换为 Durable Object。
 
-**生成过程不阻塞页面**:前端走 `GET /api/auth/report/stream`(SSE),Worker 把七个数据源并发拉取(总耗时由最慢的一项决定,不再是七项相加),逐项推送 `progress` 事件(开始 / 翻页页码与已扫条数 / 逐帖补全进度 / 完成 / 失败),最后推 `done`(完整报告 + 缓存标记)或 `error`(带 HTTP 状态码与所需 scope,复用同一套授权提示);加载骨架实时显示「已完成 n/7」与当前阶段。原 `GET /api/auth/report` 同步 JSON 接口保留,供旧版 PWA 缓存的前端继续使用;客户端断开连接时中止上游抓取。
+**多人同时生成时先进先出**。全站最多接收 6 份未完成的周报，同时生成 1 份，同账号当天的进行中任务由多个页面共享。单份报告最多并发 3 个 2libra 请求，最多发起 45 次请求。先完成七类核心数据，再用剩余额度补最近最多 40 篇帖子详情，未覆盖的详情会在页面提示。单份任务超时为 25 秒。请求排队后由 Durable Object alarm 执行，关掉页面后任务仍可完成并缓存。
 
-评论数据**不做全量爬取**:只读「我的评论」列表(`GET /v1/users/:userName/replies`),按时间倒序取到窗口起点为止,遇到早于窗口起点的记录立刻停止,最多 2 页(100 条);不读全站评论时间线,评论超过 100 条时顶部提示覆盖范围。楼层数不再请求 `replies`:帖子详情 `GET /v1/topics/:short_id` 自带 `extra.latest_comment_floor`(顶层楼层数,与 `replies` 的 `total` 一致,楼中楼只计回复),Worker 匿名逐帖读一次详情同时拿浏览与楼层,最多 40 篇、并发 4。词云另用的「评论」来自金币流水的 `relate_comment` 字段,随流水按日期区间一次抓回;帖子正文随帖子列表一次抓回。两者都是现有请求的附加字段,不新增评论抓取。正文入库截到 4000 字、流水评论截到 1000 字,只为控住缓存体积。
+**页面显示队列和生成进度**。`GET /api/auth/report/stream` 用 SSE 返回 `queue`、`progress`、`done` 和 `error`。原 `GET /api/auth/report` JSON 接口走同一队列，供旧版 PWA 使用。
+
+评论数据**不做全量爬取**:只读「我的评论」列表(`GET /v1/users/:userName/replies`),按时间倒序取到窗口起点为止,遇到早于窗口起点的记录立刻停止,最多 2 页(100 条);不读全站评论时间线,评论超过 100 条时顶部提示覆盖范围。楼层数不再请求 `replies`:帖子详情 `GET /v1/topics/:short_id` 自带 `extra.latest_comment_floor`(顶层楼层数,与 `replies` 的 `total` 一致,楼中楼只计回复),Worker 匿名逐帖读一次详情同时拿浏览与楼层,预算内最多 40 篇。词云另用的「评论」来自金币流水的 `relate_comment` 字段,随流水按日期区间一次抓回;帖子正文随帖子列表一次抓回。两者都是现有请求的附加字段,不新增评论抓取。正文入库截到 4000 字、流水评论截到 1000 字,只为控住缓存体积。
 
 ### 个人数据缓存与刷新
 

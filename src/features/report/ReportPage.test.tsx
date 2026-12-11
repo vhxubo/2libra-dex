@@ -270,6 +270,30 @@ describe('ReportPage', { timeout: 20000 }, () => {
     expect(screen.getByTestId('relationship-network')).toBeInTheDocument()
     // 数据窗口固定到昨天
     expect(screen.getAllByText(/12 月 4 日 — 12 月 10 日/).length).toBeGreaterThan(0)
+    // 正常报告不需要重新生成
+    expect(screen.queryByRole('button', { name: '重新生成' })).not.toBeInTheDocument()
+  })
+
+  it('降级报告才有重新生成按钮，点击后带 force=1 绕过服务端缓存', async () => {
+    reportResponse = () =>
+      Response.json({
+        ...report,
+        degraded: true,
+        errors: ['通知：2libra 服务暂时不可用，请稍后重试'],
+      })
+    renderPage()
+
+    expect(await screen.findByText('数据源有缺失，可重新生成')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: '重新生成' })
+    fireEvent.click(button)
+
+    await waitFor(() => {
+      const calls = fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/auth/report/stream'),
+      )
+      expect(calls.length).toBeGreaterThan(1)
+      expect(calls.some(([input]) => String(input).includes('force=1'))).toBe(true)
+    })
   })
 
   it('切到近 3 天会排除更早的粉丝事件，且不重复请求', async () => {

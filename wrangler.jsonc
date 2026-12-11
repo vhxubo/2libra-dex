@@ -5,6 +5,10 @@
 	// OAuth 回调地址须与 2libra 注册值完全一致；client_id/secret 与会话签名密钥
 	// 通过 `wrangler secret put OAUTH_CLIENT_ID` 等命令配置，不进仓库
 	"main": "worker/index.ts",
+	"durable_objects": {
+		"bindings": [{ "name": "REPORT_QUEUE", "class_name": "ReportQueue" }]
+	},
+	"migrations": [{ "tag": "report-queue-v1", "new_sqlite_classes": ["ReportQueue"] }],
 	"vars": {
 		"OAUTH_REDIRECT_URI": "https://2libra-dex.vhxubo.com/auth/callback"
 	},

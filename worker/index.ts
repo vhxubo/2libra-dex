@@ -24,13 +24,14 @@ import {
 import {
   fetchUserReport,
   readCachedReport,
+  REPORT_FETCH_LIMIT,
   ReportScopeError,
   ReportUnauthorizedError,
   ReportUnavailableError,
   shanghaiDate,
   writeCachedReport,
 } from './report'
-import type { ReportProgressEvent } from './report'
+import { reportQueueClient, ReportQueueError, type ReportQueueBinding, type ReportQueueProgress } from './reportQueue'
 import { refreshSessionTokens } from './sessionRefresh'
 import { handleSponsorWallImage, handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
 import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
@@ -42,6 +43,8 @@ import {
   UserProgressUnavailableError,
 } from './userProgress'
 
+export { ReportQueue } from './reportQueue'
+
 interface Env extends SponsorWallRouteEnv {
   /** Cloudflare 静态资产绑定。 */
   ASSETS: { fetch(input: Request | URL, init?: RequestInit): Promise<Response> }
@@ -49,6 +52,7 @@ interface Env extends SponsorWallRouteEnv {
   OAUTH_CLIENT_SECRET?: string
   OAUTH_REDIRECT_URI?: string
   AUTH_SESSION_KEY?: string
+  REPORT_QUEUE?: ReportQueueBinding
 }
 
 const AUTH_PATH_PREFIX = '/api/auth/'
@@ -528,9 +532,9 @@ function reportErrorDetail(error: unknown): ReportErrorDetail {
       cacheControl: false,
     }
   }
-  if (error instanceof ReportUnavailableError) {
+  if (error instanceof ReportUnavailableError || error instanceof ReportQueueError) {
     return {
-      status: 502,
+      status: error instanceof ReportQueueError ? error.status : 502,
       body: { message: error.message },
       clearCookie: false,
       cacheControl: false,
@@ -559,8 +563,7 @@ interface ReportSseStream {
   close(): void
 }
 
-/** 最小 SSE 流：Workers 原生支持流式响应，不需要额外队列或轮询。 */
-function createReportSseStream(): ReportSseStream {
+function createReportSseStream(onCancel?: () => void): ReportSseStream {
   const encoder = new TextEncoder()
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null
   let closed = false
@@ -569,6 +572,7 @@ function createReportSseStream(): ReportSseStream {
       controller = c
     },
     cancel() {
+      onCancel?.()
       closed = true
       controller = null
     },
@@ -618,95 +622,87 @@ function reportSseHeaders(cache: 'hit' | 'miss', rotatedCookie: string | null) {
  * 前端在「近 3 天 / 近 7 天」之间切换时不再回源。
  *
  * 一天只生成一次：窗口是 T+1 口径，当天数据不会再变，因此把结果按「用户名 + 自然日」
- * 缓存在 KV 里（TTL 2 天），当天后续请求直接复用同一份，不重复打上游。
+ * 缓存在队列存储里（TTL 2 天），当天后续请求直接复用同一份。
+ * 唯一例外：带 force=1 且当天缓存是「降级报告」（有数据源失败）时才真正重算并覆盖缓存；
+ * 正常报告即使带 force=1 也直接复用，避免对健康报告反复打上游。
  */
 async function handleReport(request: Request, env: Env, stream: boolean): Promise<Response> {
   const secret = env.AUTH_SESSION_KEY
   if (secret === undefined) {
     return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
   }
+  const force = ['1', 'true'].includes(new URL(request.url).searchParams.get('force') ?? '')
   const config = parseOAuthClientConfig(env)
   let context: SessionTokenContext | null = null
   try {
     context = await openSessionAccessToken(request, secret, config)
-    const self = { id: context.user.id, username: context.user.username }
-    const today = shanghaiDate(Date.now())
-    const cached = await readCachedReport(env.SPONSOR_WALL_KV, context.user.username, today)
-    const rotatedCookie = context.rotatedCookie
-
-    if (cached !== null) {
-      if (stream) {
-        const sse = createReportSseStream()
-        sse.send('done', { report: cached, cache: 'hit' })
-        sse.close()
-        return new Response(sse.stream, { headers: reportSseHeaders('hit', rotatedCookie) })
-      }
-      return Response.json(cached, {
-        headers: {
-          'Cache-Control': 'no-store',
-          'X-Report-Cache': 'hit',
-          ...(rotatedCookie === null ? {} : { 'Set-Cookie': rotatedCookie }),
-        },
-      })
-    }
-
-    if (stream) {
-      const sse = createReportSseStream()
-      const heartbeat = setInterval(() => sse.ping(), 15_000)
-      // 客户端断开时停止上游抓取，避免流关了还在后台空跑
-      const abort = new AbortController()
-      const onAbort = () => abort.abort()
-      request.signal.addEventListener('abort', onAbort)
-      void (async () => {
-        let sessionRefreshed = false
+    const session = context
+    const { id: userId, username } = session.user
+    const now = Date.now()
+    const today = shanghaiDate(now)
+    const abort = new AbortController()
+    const signal = AbortSignal.any([request.signal, abort.signal])
+    const queue = env.REPORT_QUEUE === undefined ? null : reportQueueClient(env.REPORT_QUEUE, secret, signal)
+    const input = { username, userId, now, force }
+    const initial = queue === null ? null : await queue.submit(input, session.accessToken)
+    const cached = queue === null ? await readCachedReport(env.SPONSOR_WALL_KV, username, today) : null
+    const hit = initial?.status === 'done' ? initial.report
+      : cached !== null && !(force && cached.degraded) ? cached : null
+    const budget = { remaining: REPORT_FETCH_LIMIT }
+    const load = async (sse?: ReportSseStream) => {
+      if (hit !== null) return hit
+      if (queue !== null && initial !== null) {
+        const update = (snapshot: ReportQueueProgress) => {
+          sse?.send('queue', { position: snapshot.position })
+          for (const event of snapshot.progress) sse?.send('progress', event)
+        }
         try {
-          const load = () =>
-            fetchUserReport(context!.user.username, context!.accessToken, self, {
-              signal: abort.signal,
-              onProgress: (event: ReportProgressEvent) => sse.send('progress', event),
-            })
-          let report
-          try {
-            report = await load()
-          } catch (error) {
-            // 401：刷新一次再重试；已主动刷新过则不再重复轮换
-            if (!(error instanceof ReportUnauthorizedError) || context!.rotatedCookie !== null) {
-              throw error
-            }
-            await context!.refresh()
-            sessionRefreshed = true
-            report = await load()
-          }
-          await writeCachedReport(env.SPONSOR_WALL_KV, context!.user.username, today, report)
-          sse.send('done', { report, cache: 'miss', sessionRefreshed })
+          return (await queue.wait(initial, update)).report
+        } catch (error) {
+          if (!(error instanceof ReportUnauthorizedError) || session.rotatedCookie !== null) throw error
+          await session.refresh()
+          return (await queue.wait(await queue.submit(input, session.accessToken), update)).report
+        }
+      }
+      const fetchReport = () => fetchUserReport(username, session.accessToken, { id: userId, username }, {
+        now, signal, budget, onProgress: (event) => sse?.send('progress', event),
+      })
+      let report
+      try {
+        report = await fetchReport()
+      } catch (error) {
+        if (!(error instanceof ReportUnauthorizedError) || session.rotatedCookie !== null) throw error
+        await session.refresh()
+        report = await fetchReport()
+      }
+      await writeCachedReport(env.SPONSOR_WALL_KV, username, today, report)
+      return report
+    }
+    const rotatedCookie = session.rotatedCookie
+    const cache = hit === null ? 'miss' : 'hit'
+    if (stream) {
+      const sse = createReportSseStream(() => abort.abort())
+      const heartbeat = hit === null ? setInterval(() => sse.ping(), 15_000) : undefined
+      void (async () => {
+        try {
+          const report = await load(sse)
+          sse.send('done', { report, cache, sessionRefreshed: rotatedCookie !== session.rotatedCookie })
         } catch (error) {
           const detail = reportErrorDetail(error)
           sse.send('error', { ...detail.body, status: detail.status })
         } finally {
-          request.signal.removeEventListener('abort', onAbort)
           clearInterval(heartbeat)
           sse.close()
         }
       })()
-      return new Response(sse.stream, { headers: reportSseHeaders('miss', rotatedCookie) })
+      return new Response(sse.stream, { headers: reportSseHeaders(cache, rotatedCookie) })
     }
 
-    // 没有 stream 标记时保持原同步 JSON 行为，兼容旧版 PWA 缓存的前端
-    const load = () => fetchUserReport(context!.user.username, context!.accessToken, self)
-    let report
-    try {
-      report = await load()
-    } catch (error) {
-      if (!(error instanceof ReportUnauthorizedError) || context.rotatedCookie !== null) throw error
-      await context.refresh()
-      report = await load()
-    }
-    await writeCachedReport(env.SPONSOR_WALL_KV, context.user.username, today, report)
-    return Response.json(report, {
+    return Response.json(await load(), {
       headers: {
         'Cache-Control': 'no-store',
-        'X-Report-Cache': 'miss',
-        ...(context.rotatedCookie === null ? {} : { 'Set-Cookie': context.rotatedCookie }),
+        'X-Report-Cache': cache,
+        ...(session.rotatedCookie === null ? {} : { 'Set-Cookie': session.rotatedCookie }),
       },
     })
   } catch (error) {

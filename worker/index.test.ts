@@ -1009,7 +1009,7 @@ describe('GET /api/auth/report', () => {
     const firstBody = await first.json()
     const callsAfterFirst = fetchMock.mock.calls.length
     expect(callsAfterFirst).toBeGreaterThan(0)
-    expect([...store.keys()].some((key) => key.startsWith('report:day:v3:jimmy:'))).toBe(true)
+    expect([...store.keys()].some((key) => key.startsWith('report:day:v4:jimmy:'))).toBe(true)
 
     const second = await worker.fetch(reportRequest(), kvEnv)
     expect(second.status).toBe(200)
@@ -1017,6 +1017,113 @@ describe('GET /api/auth/report', () => {
     // 命中缓存后不再打上游，内容与第一次完全一致
     expect(fetchMock.mock.calls).toHaveLength(callsAfterFirst)
     expect(await second.json()).toEqual(firstBody)
+  })
+
+  it('健康报告即使带 force=1 也直接复用缓存，不重复打上游', async () => {
+    const store = new Map<string, string>()
+    const kvEnv = {
+      ...authEnv,
+      SPONSOR_WALL_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => {
+          store.set(key, value)
+        },
+      },
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input)
+      if (url.endsWith('/users/jimmy')) {
+        return Response.json({ c: 0, d: { username: 'jimmy', level: 4 } })
+      }
+      return Response.json({ c: 0, d: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read read:me read:economy',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = (path: string) =>
+      new Request(`https://example.com${path}`, {
+        headers: { cookie: `session=${token}` },
+      })
+
+    const first = await worker.fetch(request('/api/auth/report'), kvEnv)
+    expect(first.headers.get('x-report-cache')).toBe('miss')
+    const firstBody = await first.json()
+    expect(firstBody).toMatchObject({ degraded: false })
+    const callsAfterFirst = fetchMock.mock.calls.length
+
+    const forced = await worker.fetch(request('/api/auth/report?force=1'), kvEnv)
+    expect(forced.headers.get('x-report-cache')).toBe('hit')
+    expect(fetchMock.mock.calls).toHaveLength(callsAfterFirst)
+    expect(await forced.json()).toEqual(firstBody)
+  })
+
+  it('降级报告带 force=1 才重算并覆盖缓存，修好后不再显示降级', async () => {
+    const store = new Map<string, string>()
+    const kvEnv = {
+      ...authEnv,
+      SPONSOR_WALL_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => {
+          store.set(key, value)
+        },
+      },
+    }
+    let notificationsFailing = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input)
+      if (url.includes('/me/notifications') && notificationsFailing) {
+        return Response.json({ c: 1, m: 'boom' }, { status: 500 })
+      }
+      if (url.endsWith('/users/jimmy')) {
+        return Response.json({ c: 0, d: { username: 'jimmy', level: 4 } })
+      }
+      return Response.json({ c: 0, d: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const sealed = await sealTokens(
+      {
+        access_token: 'at-1',
+        refresh_token: 'rt-1',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'profile read read:me read:economy',
+      },
+      authEnv.AUTH_SESSION_KEY,
+    )
+    const token = await createSessionToken(testUser, authEnv.AUTH_SESSION_KEY, sealed)
+    const request = (path: string) =>
+      new Request(`https://example.com${path}`, {
+        headers: { cookie: `session=${token}` },
+      })
+
+    const first = await worker.fetch(request('/api/auth/report'), kvEnv)
+    expect(first.headers.get('x-report-cache')).toBe('miss')
+    expect(await first.json()).toMatchObject({ degraded: true })
+    const callsAfterFirst = fetchMock.mock.calls.length
+
+    const cached = await worker.fetch(request('/api/auth/report'), kvEnv)
+    expect(cached.headers.get('x-report-cache')).toBe('hit')
+    expect(fetchMock.mock.calls).toHaveLength(callsAfterFirst)
+
+    notificationsFailing = false
+    const forced = await worker.fetch(request('/api/auth/report?force=1'), kvEnv)
+    expect(forced.headers.get('x-report-cache')).toBe('miss')
+    const regenerated = await forced.json()
+    expect(regenerated).toMatchObject({ degraded: false })
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(callsAfterFirst)
+
+    const after = await worker.fetch(request('/api/auth/report'), kvEnv)
+    expect(after.headers.get('x-report-cache')).toBe('hit')
+    expect(await after.json()).toEqual(regenerated)
   })
 
   it('stream 端点边抓边推 progress，最终推 done；命中缓存直接推完整报告', async () => {
