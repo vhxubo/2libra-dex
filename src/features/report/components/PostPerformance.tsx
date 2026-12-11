@@ -1,33 +1,26 @@
 /**
- * 帖子表现：每篇帖子的浏览 / 回复 / 楼数，以及「分区 × 日期」交叉矩阵。
+ * 帖子表现：每篇帖子的正文（字数）与回复数，以及「分区 × 日期」交叉矩阵。
  *
- * 列表接口不返回浏览量，Worker 会匿名逐帖补一次详情（浏览 + 楼层）；
- * 拿不到的显示「—」，不会用 0 冒充。
+ * 数据全部来自帖子列表接口：`content` 正文与 `comment_count`（含楼中楼）。
+ * 浏览量只能逐帖读详情，请求量翻倍，因此整块不统计浏览与楼层。
  */
 import { useState } from 'react'
-import { Eye, Grid3x3, Layers, MessageSquare, PenLine, TrendingUp } from 'lucide-react'
+import { FileText, Grid3x3, MessageCircle, MessageSquare, PenLine, TrendingUp } from 'lucide-react'
 import { formatCoins } from '@/features/economy/format'
 import { cn } from '@/lib/utils'
 import type { PostPerformanceCell, PostPerformanceSummary } from '../derive'
 import { dateLabel, shanghaiDate } from '../derive'
 import { EmptyHint, SectionCard, SectionHeading, StatTile } from './Cards'
 
-type MetricKey = 'views' | 'replies' | 'floors' | 'posts'
+type MetricKey = 'replies' | 'posts'
 
 const METRICS: Array<{ key: MetricKey; label: string }> = [
-  { key: 'views', label: '浏览' },
   { key: 'replies', label: '回复' },
-  { key: 'floors', label: '楼数' },
   { key: 'posts', label: '发帖' },
 ]
 
 function cellValue(cell: PostPerformanceCell, metric: MetricKey): number {
   return cell[metric]
-}
-
-function postReplyRate(post: { views: number | null; commentCount: number }): string {
-  if (post.views === null || post.views <= 0) return '—'
-  return `${((post.commentCount / post.views) * 100).toFixed(1)}%`
 }
 
 function Matrix({
@@ -95,7 +88,7 @@ function Matrix({
                               )}%, var(--color-card))`,
                             }
                       }
-                      title={`${row.name} · ${dates[index]?.label ?? ''}：发帖 ${cell.posts} · 浏览 ${cell.views} · 回复 ${cell.replies} · 楼 ${cell.floors}`}
+                      title={`${row.name} · ${dates[index]?.label ?? ''}：发帖 ${cell.posts} · 回复 ${cell.replies}`}
                     >
                       {value === 0 ? '·' : formatCoins(value)}
                     </td>
@@ -110,14 +103,14 @@ function Matrix({
         </tbody>
       </table>
       <p className="mt-2 text-[10px] text-muted-foreground">
-        颜色越深数值越高；行按浏览排序，超过 7 个分区时其余合并为「其他分区」。
+        颜色越深数值越高；行按回复排序，超过 7 个分区时其余合并为「其他分区」。
       </p>
     </div>
   )
 }
 
 export function PostPerformanceSection({ performance }: { performance: PostPerformanceSummary }) {
-  const [metric, setMetric] = useState<MetricKey>('views')
+  const [metric, setMetric] = useState<MetricKey>('replies')
   const { posts } = performance
 
   return (
@@ -125,44 +118,39 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
       <SectionHeading
         id="report-performance-heading"
         title="帖子表现"
-        hint="每篇的浏览、回复与楼数，按时间和分区交叉看"
+        hint="每篇的正文与回复数，按时间和分区交叉看"
         icon={TrendingUp}
-        action={
-          performance.withViews < posts.length && posts.length > 0 ? (
-            <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground">
-              {performance.withViews} / {posts.length} 篇有浏览数据
-            </span>
-          ) : undefined
-        }
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile
-          label="总浏览"
-          value={performance.withViews === 0 ? '—' : formatCoins(performance.totalViews)}
-          unit="次"
-          hint={performance.withViews === 0 ? '浏览数据暂不可用' : `篇均 ${formatCoins(performance.averageViews)}`}
-          icon={Eye}
-        />
-        <StatTile
           label="总回复"
           value={formatCoins(performance.totalReplies)}
           unit="条"
-          hint="含楼中楼"
+          hint="含楼中楼，按当前累计"
           icon={MessageSquare}
         />
         <StatTile
-          label="总楼数"
-          value={performance.withFloors === 0 ? '—' : formatCoins(performance.totalFloors)}
-          unit="楼"
-          hint="顶层楼层，不含楼中楼"
-          icon={Layers}
+          label="篇均回复"
+          value={performance.posts.length === 0 ? '—' : String(performance.averageReplies)}
+          unit="条"
+          hint="总回复 / 发帖数"
+          icon={MessageCircle}
         />
         <StatTile
-          label="平均回复率"
-          value={performance.replyRate === null ? '—' : `${performance.replyRate}%`}
-          hint="回复数 / 浏览数"
+          label="有回复的帖子"
+          value={`${performance.repliedPosts} / ${posts.length}`}
+          hint={
+            performance.repliedRate === null ? '这段时间没有发帖' : `占比 ${performance.repliedRate}%`
+          }
           icon={TrendingUp}
+        />
+        <StatTile
+          label="正文总字数"
+          value={formatCoins(performance.totalWords)}
+          unit="字"
+          hint="只算帖子正文，不含评论"
+          icon={FileText}
         />
       </div>
 
@@ -179,14 +167,12 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
             </div>
           ) : (
             <div className="max-h-[380px] overflow-auto">
-              <table className="w-full min-w-[560px] text-xs">
+              <table className="w-full min-w-[460px] text-xs">
                 <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--color-border)]">
                   <tr className="text-[10px] text-muted-foreground">
                     <th className="px-4 py-2 text-left font-medium sm:px-5">帖子</th>
-                    <th className="px-2 py-2 text-right font-medium">浏览</th>
-                    <th className="px-2 py-2 text-right font-medium">回复</th>
-                    <th className="px-2 py-2 text-right font-medium">楼</th>
-                    <th className="px-4 py-2 text-right font-medium sm:px-5">回复率</th>
+                    <th className="px-2 py-2 text-right font-medium">字数</th>
+                    <th className="px-4 py-2 text-right font-medium sm:px-5">回复</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
@@ -207,20 +193,13 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
                             {post.nodeName ?? '未分类'}
                           </span>
                           <span>{dateLabel(shanghaiDate(Date.parse(post.createdAt)))}</span>
-                          <span>{formatCoins(post.words)} 字</span>
                         </p>
                       </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {post.views === null ? '—' : formatCoins(post.views)}
+                      <td className="px-2 py-2.5 text-right tabular-nums text-muted-foreground">
+                        {formatCoins(post.words)}
                       </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
+                      <td className="px-4 py-2.5 text-right tabular-nums sm:px-5">
                         {formatCoins(post.commentCount)}
-                      </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {post.floors === null ? '—' : formatCoins(post.floors)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground sm:px-5">
-                        {postReplyRate(post)}
                       </td>
                     </tr>
                   ))}
@@ -232,7 +211,7 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
 
         <SectionCard
           title="分区 × 日期"
-          hint="交叉看哪个分区在哪天起量"
+          hint="交叉看哪个分区在哪天有回复"
           icon={Grid3x3}
           action={
             <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5">
@@ -265,10 +244,9 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
 
       {performance.topPost !== null && (
         <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          <TrendingUp className="mt-px size-3 shrink-0" aria-hidden />
-          浏览最高的是「{performance.topPost.title}」，{formatCoins(performance.topPost.views ?? 0)} 次浏览、
-          {formatCoins(performance.topPost.commentCount)} 条回复、
-          {performance.topPost.floors === null ? '—' : formatCoins(performance.topPost.floors)} 楼。
+          <MessageSquare className="mt-px size-3 shrink-0" aria-hidden />
+          回复最多的是「{performance.topPost.title}」，{formatCoins(performance.topPost.commentCount)} 条回复、
+          {formatCoins(performance.topPost.words)} 字正文。
         </p>
       )}
     </section>

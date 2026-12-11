@@ -9,10 +9,9 @@
  * - 今天的数据不完整（流水 T+1、通知实时但当天还在累积），统一排除，
  *   窗口结束日固定为「昨天」，避免同一份报告两次打开数字不一样。
  *
- * 帖子表现（浏览 / 回复 / 楼数）需要逐帖补全：列表接口不返回 `views`，
- * 详情接口带令牌读一次就可能给帖子 +1 浏览，所以这里用**匿名**请求读详情，
- * 既不污染浏览数，也不额外消耗用户的登录读配额。楼数取详情的
- * `extra.latest_comment_floor`（顶层楼层数，楼中楼只算回复），不再请求 `replies`。
+ * 帖子表现只看列表接口自带的两个字段：`content` 正文（字数 / 词云）与
+ * `comment_count` 回复数（含楼中楼）。**不做逐帖详情请求**：浏览量只能从详情
+ * `views` 拿到，为它多打一倍上游请求不值得，因此整份报告不含浏览与楼层口径。
  *
  * 词云文本只来自两处现成数据：帖子列表自带的 `content` 正文，以及金币流水的
  * `relate_comment` 评论。不为了词云去逐帖抓 `replies` 正文，也不读全站评论时间线。
@@ -28,8 +27,11 @@ const UPSTREAM_PAGE_SIZE = 50
 const MAX_NOTIFICATION_PAGES = 20
 /** 金币流水最多翻 10 页（500 笔）。 */
 const MAX_COIN_PAGES = 10
-/** 我的帖子最多翻 3 页（150 篇），正常一周远达不到。 */
-const MAX_POST_PAGES = 3
+/**
+ * 我的帖子最多翻 5 页（250 篇）：从最新一页往前翻，直到整页都早于窗口起点为止，
+ * 所以正常只发一两次请求；上限只是兜底，宁可多翻两页也不拿 50 条糊弄一周。
+ */
+const MAX_POST_PAGES = 5
 /**
  * 我的评论最多翻 2 页（100 条）：评论接口是「按时间倒序的全量列表」，
  * 单个活跃账号可能上万条，**禁止全量爬取**。这里只沿时间倒序取到窗口起点为止，
@@ -39,11 +41,6 @@ const MAX_POST_PAGES = 3
 const MAX_REPLY_PAGES = 2
 /** 粉丝名单只取前 2 页（100 人），用于算新粉丝的回关率。 */
 const MAX_FOLLOWER_PAGES = 2
-/**
- * 逐帖补全浏览 / 楼数的上限：每篇只需 1 个匿名详情请求（views 与楼层同在详情里），
- * 7 天内正常发帖量远低于 40，超过时只补最近的 40 篇并在页面提示。
- */
-const MAX_POST_STATS = 40
 /** 限制报告生成时尚未读完响应的 2libra 请求数。 */
 const REPORT_CONCURRENCY = 3
 /** 给 Worker Free 的 50 次子请求上限留出余量。 */
@@ -58,8 +55,8 @@ const MAX_TRANSACTION_COMMENT_CHARS = 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 东八区偏移：上游所有「天」的口径都是 +08:00。 */
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
-/** 当天报告缓存：只留「用户名 + 自然日」一份，跨天自然失效。v4 起带 degraded 标记，旧版缓存整体作废。 */
-const REPORT_CACHE_PREFIX = 'report:day:v4:'
+/** 当天报告缓存：只留「用户名 + 自然日」一份，跨天自然失效。v5 起帖子不再含浏览 / 楼层，旧版缓存整体作废。 */
+const REPORT_CACHE_PREFIX = 'report:day:v5:'
 const REPORT_CACHE_TTL_SECONDS = 60 * 60 * 48
 
 /** 周报的七个数据源；进度事件按这个集合展示「已完成 n / 7」。 */
@@ -76,7 +73,7 @@ export type ReportStage = (typeof REPORT_STAGES)[number]
 
 /**
  * 单个数据源的进度：
- * start 开始，progress 翻页 / 补帖子详情，done / error 结束。
+ * start 开始，progress 翻页，done / error 结束。
  * label 是中文阶段名，前端直接展示，不再自行映射。
  */
 export interface ReportProgressEvent {
@@ -87,10 +84,6 @@ export interface ReportProgressEvent {
   page?: number
   /** 该数据源已扫到的条数。 */
   scanned?: number
-  /** 需要補全的帖子总数（status=progress 且 stage=posts 时）。 */
-  total?: number
-  /** 已補全的帖子数。 */
-  completed?: number
   /** 失败原因（status=error）。 */
   message?: string
 }
@@ -181,12 +174,8 @@ export interface ReportPost {
   words: number
   /** 词云用：列表接口自带的正文纯文本（去 markdown / 链接 / 表情短码）。 */
   content: string
-  /** 全部回复数（含楼中楼），来自列表 / 详情。 */
+  /** 全部回复数（含楼中楼），列表接口的 `comment_count`。 */
   commentCount: number
-  /** 顶层楼层数；拿不到时为 null。 */
-  floors: number | null
-  /** 浏览量；拿不到时为 null。 */
-  views: number | null
   path: string
 }
 
@@ -508,11 +497,24 @@ interface RawPage {
   page?: unknown
 }
 
+/**
+ * 从列表响应里读总数与总页数。
+ *
+ * 兜底很关键：上游偶尔不返回 `total` / `total_pages`，若按「本页条数」推算总页数，
+ * 满页 50 条就会被算成只有 1 页——正好是「只取到 50 条」的坑。
+ * 因此两者都缺失时：不满一页按 1 页收工，满页则视为还有下一页，交给各数据源的
+ * 页数上限与时间窗来停。
+ */
 function pageInfo(data: RawPage, fallbackCount: number): { total: number; totalPages: number } {
-  const total = asNumber(data.total) ?? fallbackCount
+  const total = asNumber(data.total)
   const totalPages =
-    asNumber(data.total_pages) ?? Math.max(1, Math.ceil(total / UPSTREAM_PAGE_SIZE))
-  return { total: Math.max(0, total), totalPages: Math.max(1, totalPages) }
+    asNumber(data.total_pages) ??
+    (total !== null
+      ? Math.max(1, Math.ceil(total / UPSTREAM_PAGE_SIZE))
+      : fallbackCount < UPSTREAM_PAGE_SIZE
+        ? 1
+        : Number.POSITIVE_INFINITY)
+  return { total: Math.max(0, total ?? fallbackCount), totalPages: Math.max(1, totalPages) }
 }
 
 /* ------------------------------------------------------------------ *
@@ -740,80 +742,8 @@ function postFromRaw(value: unknown): ReportPost | null {
     words: countWords(content),
     content: content.slice(0, MAX_POST_BODY_CHARS),
     commentCount: asNumber(raw.comment_count) ?? 0,
-    floors: null,
-    views: null,
     path: nodeSlug === null ? `/post/${shortId}` : `/post/${nodeSlug}/${shortId}`,
   }
-}
-
-/** 可选读：失败（401 / 403 / 上游异常）时返回 null，不打断整份报告。 */
-async function apiGetOptional<T>(get: ReportGet, path: string, options: RequestOptions): Promise<T | null> {
-  try {
-    return await get<T>(path, options)
-  } catch (error) {
-    if (
-      error instanceof ReportUnauthorizedError ||
-      error instanceof ReportScopeError ||
-      error instanceof ReportUnavailableError
-    ) {
-      return null
-    }
-    throw error
-  }
-}
-
-interface RawPostDetail {
-  views?: unknown
-  comment_count?: unknown
-  extra?: { latest_comment_floor?: unknown }
-}
-
-interface PostStats {
-  views: number | null
-  commentCount: number | null
-  floors: number | null
-}
-
-/**
- * 补一篇帖子的浏览与楼层数：详情接口一次给全。
- * 请求走匿名：带令牌读详情可能给帖子 +1 浏览，周报不应该改自己的数据。
- * `extra.latest_comment_floor` 是顶层楼层数（楼中楼只增加 comment_count，不增加楼层）。
- */
-async function fetchPostStats(shortId: string, get: ReportGet): Promise<PostStats> {
-  const id = encodeURIComponent(shortId)
-  const detail = await apiGetOptional<RawPostDetail>(get, `/topics/${id}`, {
-    accessToken: null,
-    what: '帖子详情',
-  })
-  return {
-    views: asNumber(detail?.views),
-    commentCount: asNumber(detail?.comment_count),
-    floors: asNumber(detail?.extra?.latest_comment_floor),
-  }
-}
-
-/** 小并发池：按顺序返回，失败由调用方兜底。 */
-async function mapWithLimit<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-  onProgress?: (completed: number, total: number) => void,
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let cursor = 0
-  let completed = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    for (;;) {
-      const index = cursor
-      cursor += 1
-      if (index >= items.length) return
-      results[index] = await fn(items[index])
-      completed += 1
-      onProgress?.(completed, items.length)
-    }
-  })
-  await Promise.all(workers)
-  return results
 }
 
 async function fetchPosts(
@@ -852,36 +782,6 @@ async function fetchPosts(
   if (!done) truncated = true
 
   return { items, coverage: { scanned: items.length, truncated, error: null } }
-}
-
-async function enrichPosts(
-  items: ReportPost[],
-  get: ReportGet,
-  remaining: number,
-  onStats: (completed: number, total: number) => void,
-): Promise<{ warnings: string[]; failed: number }> {
-  const warnings: string[] = []
-  const target = items.slice(0, Math.min(MAX_POST_STATS, remaining))
-  if (items.length > target.length) {
-    warnings.push(`帖子表现最多补全最近 ${target.length} 篇的浏览与楼数（请求额度）`)
-  }
-  let failed = 0
-  const stats = await mapWithLimit(target, REPORT_CONCURRENCY, async (post) => {
-    const result = await fetchPostStats(post.shortId, get)
-    if (result.views === null && result.floors === null) failed += 1
-    return result
-  }, onStats)
-  stats.forEach((stat, index) => {
-    const post = target[index]
-    if (stat.views !== null) post.views = stat.views
-    if (stat.floors !== null) post.floors = stat.floors
-    if (stat.commentCount !== null) post.commentCount = stat.commentCount
-  })
-  if (failed > 0) {
-    warnings.push(`${failed} 篇帖子的浏览或楼数获取失败，已按缺失展示`)
-  }
-
-  return { warnings, failed }
 }
 
 interface RawReply {
@@ -1061,7 +961,7 @@ async function fetchFollowers(
  * 当天报告缓存：一天只生成一次
  * ------------------------------------------------------------------ */
 
-/** KV key：`report:day:v3:{用户名}:{YYYY-MM-DD}`（东八区自然日；v3 起带正文与流水评论文本）。 */
+/** KV key：`report:day:v5:{用户名}:{YYYY-MM-DD}`（东八区自然日；v3 起带正文与流水评论文本）。 */
 export function reportCacheKey(username: string, date: string): string {
   return `${REPORT_CACHE_PREFIX}${username.toLowerCase()}:${date}`
 }
@@ -1148,8 +1048,7 @@ interface Settled<T> {
 }
 
 /**
- * 七个核心数据源共享请求池，各源按顺序翻页以判断窗口边界。
- * 核心数据齐备后，才使用剩余请求预算补帖子详情。
+ * 七个数据源共享请求池，各源按顺序翻页以判断窗口边界。
  * 单个源失败仍降级到 coverage.error，只有登录态 / scope 问题会让整份失败。
  */
 export async function fetchUserReport(
@@ -1183,14 +1082,13 @@ export async function fetchUserReport(
     fallback: T,
     run: (progress: (extra: Partial<ReportProgressEvent>) => void) => Promise<T>,
     required = false,
-    deferDone = false,
   ): Promise<Settled<T>> => {
     emit({ stage: key, status: 'start', label })
     try {
       const value = await run((extra) =>
         emit({ stage: key, status: 'progress', label, ...extra }),
       )
-      if (!deferDone) emit({ stage: key, status: 'done', label })
+      emit({ stage: key, status: 'done', label })
       return { value, error: null }
     } catch (error) {
       const message = error instanceof Error ? error.message : '获取失败'
@@ -1246,7 +1144,7 @@ export async function fetchUserReport(
         get,
         (page, scanned) => progress({ page, scanned }),
       ),
-    false, true),
+    ),
     stage('comments', '我的评论', {
       items: [] as ReportComment[],
       coverage: emptyCoverage(),
@@ -1276,12 +1174,6 @@ export async function fetchUserReport(
     throw error
   })
   signal.throwIfAborted()
-
-  // 先完成所有核心数据源，再把剩余预算用于逐帖详情。
-  const postStats = await enrichPosts(postsResult.value.items, get, budget.remaining, (completed, total) =>
-    emit({ stage: 'posts', status: 'progress', label: '我的帖子', completed, total }),
-  )
-  if (postsResult.error === null) emit({ stage: 'posts', status: 'done', label: '我的帖子' })
 
   const profile = profileFromRaw(profileResult.value, username)
   const badges = badgesResult.value
@@ -1313,7 +1205,7 @@ export async function fetchUserReport(
     commentsResult.error,
     followersResult.error,
   ].filter((error): error is string => error !== null)
-  const failures = [...sourceFailures, ...postStats.warnings]
+  const failures = sourceFailures
 
   return {
     username,
@@ -1327,7 +1219,7 @@ export async function fetchUserReport(
     badges,
     followers: followers.items,
     errors: failures,
-    degraded: sourceFailures.length > 0 || postStats.failed > 0,
+    degraded: sourceFailures.length > 0,
     coverage: {
       notifications: notifications.coverage,
       coins: coins.coverage,

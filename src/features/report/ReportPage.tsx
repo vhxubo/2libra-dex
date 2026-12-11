@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   CalendarDays,
   ChevronRight,
-  Eye,
+  FileText,
   Info,
   MessageSquare,
   PenLine,
@@ -128,11 +128,9 @@ function LoadingSkeleton({ progress }: { progress: ReportProgressState }) {
       ? ''
       : latest.status === 'error'
         ? ` · ${latest.message ?? '获取失败'}`
-        : latest.total !== undefined && latest.completed !== undefined
-          ? ` · 已补全 ${latest.completed}/${latest.total} 篇`
-          : latest.page !== undefined
-            ? ` · 第 ${latest.page} 页 · 已扫 ${latest.scanned ?? 0} 条`
-            : ''
+        : latest.page !== undefined
+          ? ` · 第 ${latest.page} 页 · 已扫 ${latest.scanned ?? 0} 条`
+          : ''
   return (
     <div className="space-y-4" role="status" aria-live="polite">
       <div className="rounded-2xl border border-border bg-card p-5">
@@ -282,12 +280,12 @@ export default function ReportPage() {
             </div>
             <div>
               <h3 className="mb-1.5 flex items-center gap-1.5 font-medium text-foreground">
-                <Eye className="size-3.5" aria-hidden />
-                帖子浏览与楼数
+                <FileText className="size-3.5" aria-hidden />
+                帖子正文与回复
               </h3>
               <p>
-                列表接口不返回浏览量，Worker 用匿名请求逐帖补详情，一次拿到浏览与楼层，避免带令牌读详情给帖子 +1 浏览；
-                拿不到的显示「—」，不用 0 冒充。楼数取详情的 latest_comment_floor，只算顶层楼层，楼中楼计入回复数。
+                帖子表现只用列表接口自带的两项：正文 content 与回复数 comment_count（含楼中楼）。
+                不统计浏览量——它只能逐帖读详情拿到，为一个数字把上游请求翻倍不值得。
               </p>
             </div>
             <div>

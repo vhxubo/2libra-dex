@@ -14,8 +14,6 @@ function post(shortId: string, createdAt: string, content: string): ReportPost {
     words: 0,
     content,
     commentCount: 0,
-    floors: null,
-    views: null,
     path: `/post/work/${shortId}`,
   }
 }

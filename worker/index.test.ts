@@ -512,7 +512,7 @@ describe('GET /api/auth/user-progress', () => {
     expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
   })
 
-  it('令牌缺少 read scope 时降级匿名读公开介绍，不把 403 当成上游故障', async () => {
+  it('令牌缺少 read scope 时拒绝请求，不退回匿名读取', async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         if (init?.headers !== undefined) {
@@ -521,13 +521,7 @@ describe('GET /api/auth/user-progress', () => {
             { status: 403 },
           )
         }
-        return Response.json({
-          c: 0,
-          d: {
-            achievement_count: { level: '10' },
-            constantsLabel: { level: '等级' },
-          },
-        })
+        throw new Error('不应发起未授权请求')
       },
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -547,16 +541,16 @@ describe('GET /api/auth/user-progress', () => {
 
     const res = await worker.fetch(request, authEnv)
 
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(403)
     expect(await res.json()).toEqual({
-      username: 'jimmy',
-      metrics: [{ key: 'level', label: '等级', value: 10 }],
+      message: '2libra 授权缺少读取权限，请重新登录',
+      code: 'insufficient_scope',
     })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[1][1]?.headers).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ Authorization: 'Bearer at-1' })
   })
 
-  it('缺少 read scope 且介绍不公开时要求重新登录，而不是报上游不可用', async () => {
+  it('缺少 read scope 时要求重新登录，不进行匿名请求', async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
         init?.headers !== undefined
@@ -564,10 +558,7 @@ describe('GET /api/auth/user-progress', () => {
               { c: 403, code: 'insufficient_scope', m: '缺少权限范围：read', d: null },
               { status: 403 },
             )
-          : Response.json(
-              { c: 404, code: 'not_found', m: '资源不存在', d: null },
-              { status: 404 },
-            ),
+          : Promise.reject(new Error('不应发起未授权请求')),
     )
     vi.stubGlobal('fetch', fetchMock)
     const sealed = await sealTokens(
@@ -586,8 +577,12 @@ describe('GET /api/auth/user-progress', () => {
 
     const res = await worker.fetch(request, authEnv)
 
-    expect(res.status).toBe(401)
-    expect(await res.json()).toEqual({ message: '2libra 授权缺少读取权限，请重新登录' })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({
+      message: '2libra 授权缺少读取权限，请重新登录',
+      code: 'insufficient_scope',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('令牌密文解不开时要求重新登录，不静默退回匿名', async () => {
@@ -1009,7 +1004,7 @@ describe('GET /api/auth/report', () => {
     const firstBody = await first.json()
     const callsAfterFirst = fetchMock.mock.calls.length
     expect(callsAfterFirst).toBeGreaterThan(0)
-    expect([...store.keys()].some((key) => key.startsWith('report:day:v4:jimmy:'))).toBe(true)
+    expect([...store.keys()].some((key) => key.startsWith('report:day:v5:jimmy:'))).toBe(true)
 
     const second = await worker.fetch(reportRequest(), kvEnv)
     expect(second.status).toBe(200)

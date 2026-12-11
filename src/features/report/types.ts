@@ -48,12 +48,8 @@ export interface ReportPost {
   words: number
   /** 词云用：帖子列表自带的正文纯文本。 */
   content: string
-  /** 全部回复数（含楼中楼）。 */
+  /** 全部回复数（含楼中楼），列表接口的 comment_count。 */
   commentCount: number
-  /** 顶层楼层数；拿不到时为 null。 */
-  floors: number | null
-  /** 浏览量；拿不到时为 null。 */
-  views: number | null
   path: string
 }
 

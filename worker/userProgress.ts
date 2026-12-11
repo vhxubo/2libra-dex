@@ -92,7 +92,7 @@ export class UserProgressUnauthorizedError extends Error {}
 /**
  * 令牌有效但缺少 `read` scope（403 insufficient_scope）。
  * `GET /v1/users/:userName/about` 属于 read 端点，只带 `profile` 的旧令牌会被拒绝；
- * 调用方可退回匿名读取公开介绍，或要求用户重新授权。
+ * 调用方要求用户重新授权。
  */
 export class UserProgressScopeError extends UserProgressUnavailableError {}
 
@@ -124,12 +124,12 @@ function unavailableMessage(status: number, upstream?: string): string {
  */
 export async function fetchUserProgress(
   username: string,
-  accessToken?: string,
+  accessToken: string,
 ): Promise<ProgressMetric[]> {
   let response: Response
   try {
     response = await fetch(`${API_BASE}/users/${encodeURIComponent(username)}/about`, {
-      headers: accessToken === undefined ? undefined : { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
     throw new UserProgressUnavailableError('无法连接 2libra 开放 API')

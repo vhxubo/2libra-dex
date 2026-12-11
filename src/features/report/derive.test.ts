@@ -30,8 +30,6 @@ function buildReport(overrides: Partial<UserReport> = {}): UserReport {
         words: 100,
         content: '正文内容',
         commentCount: 3,
-        floors: 2,
-        views: 320,
         path: '/post/work/p1',
       },
       {
@@ -43,8 +41,6 @@ function buildReport(overrides: Partial<UserReport> = {}): UserReport {
         words: 50,
         content: '正文内容',
         commentCount: 1,
-        floors: 1,
-        views: 999,
         path: '/post/life/p0',
       },
     ],
@@ -318,20 +314,18 @@ describe('deriveReport（近 7 天）', () => {
     expect(view.output.heatmap.peakHour).toBe(9)
   })
 
-  it('帖子表现：只算窗口内，浏览 / 回复 / 楼数按分区与日期交叉', () => {
+  it('帖子表现：只算窗口内，字数与回复按分区与日期交叉', () => {
     expect(view.performance.posts.map((post) => post.shortId)).toEqual(['p1'])
     expect(view.performance).toMatchObject({
-      totalViews: 320,
       totalReplies: 3,
-      totalFloors: 2,
-      averageViews: 320,
-      withViews: 1,
-      withFloors: 1,
+      totalWords: 100,
+      averageReplies: 3,
+      repliedPosts: 1,
+      repliedRate: 100,
     })
-    expect(view.performance.replyRate).toBe(0.9)
     expect(view.performance.topPost?.shortId).toBe('p1')
     expect(view.performance.byNode).toEqual([
-      { name: '职场', slug: 'work', posts: 1, views: 320, replies: 3, floors: 2 },
+      { name: '职场', slug: 'work', posts: 1, replies: 3 },
     ])
     expect(view.performance.matrix.dates.map((date) => date.label)).toEqual([
       '12/4',
@@ -343,12 +337,7 @@ describe('deriveReport（近 7 天）', () => {
       '12/10',
     ])
     expect(view.performance.matrix.rows[0]).toMatchObject({ name: '职场', slug: 'work' })
-    expect(view.performance.matrix.rows[0]?.cells[5]).toEqual({
-      posts: 1,
-      views: 320,
-      replies: 3,
-      floors: 2,
-    })
+    expect(view.performance.matrix.rows[0]?.cells[5]).toEqual({ posts: 1, replies: 3 })
     // 旧帖落在窗口外，不进矩阵
     expect(view.performance.matrix.rows).toHaveLength(1)
   })
@@ -423,7 +412,7 @@ describe('deriveReport（近 7 天）', () => {
 })
 
 describe('deriveReport（旧缓存兼容）', () => {
-  it('帖子没有 views / floors 字段时按缺失处理，不会算出 NaN', () => {
+  it('帖子缺 commentCount / words 时按 0 处理，不会算出 NaN', () => {
     const legacy = buildReport({
       posts: [
         {
@@ -432,19 +421,15 @@ describe('deriveReport（旧缓存兼容）', () => {
           nodeName: '职场',
           nodeSlug: 'work',
           createdAt: '2026-12-09T10:00:00+08:00',
-          words: 10,
-          commentCount: 2,
           path: '/post/work/p1',
         } as never,
       ],
     })
     const view = deriveReport(legacy, 7)
-    expect(view.performance.withViews).toBe(0)
-    expect(view.performance.withFloors).toBe(0)
-    expect(view.performance.totalViews).toBe(0)
-    expect(view.performance.totalFloors).toBe(0)
-    expect(view.performance.replyRate).toBeNull()
-    expect(Number.isNaN(view.performance.averageViews)).toBe(false)
+    expect(view.performance.totalReplies).toBe(0)
+    expect(view.performance.totalWords).toBe(0)
+    expect(view.performance.averageReplies).toBe(0)
+    expect(view.performance.repliedRate).toBe(0)
   })
 })
 

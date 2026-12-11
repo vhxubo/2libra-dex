@@ -44,8 +44,6 @@ export interface ReportProgress {
   label: string
   page?: number
   scanned?: number
-  total?: number
-  completed?: number
   message?: string
 }
 

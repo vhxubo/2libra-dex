@@ -90,8 +90,6 @@ const report: UserReport = {
       words: 100,
       content: '正文内容',
       commentCount: 3,
-      floors: 2,
-      views: 320,
       path: '/post/work/p1',
     },
   ],
@@ -263,8 +261,9 @@ describe('ReportPage', { timeout: 20000 }, () => {
     expect(screen.queryByRole('heading', { name: '影响' })).not.toBeInTheDocument()
     // 互动对象按亲密度排名
     expect(screen.getByText('@alice')).toBeInTheDocument()
-    // 帖子表现：浏览 / 回复 / 楼数
-    expect(screen.getAllByText('320').length).toBeGreaterThan(0)
+    // 帖子表现：字数 / 回复数
+    expect(screen.getAllByText('100').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('3').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: '帖子一' }).length).toBeGreaterThan(0)
     // 关系网络已挂到沟通右侧
     expect(screen.getByTestId('relationship-network')).toBeInTheDocument()

@@ -36,7 +36,7 @@ describe('fetchUserProgress', () => {
     const fetchMock = vi.fn(async (): Promise<Response> => Response.json(aboutEnvelope))
     vi.stubGlobal('fetch', fetchMock)
 
-    const metrics = await fetchUserProgress('vhxubo')
+    const metrics = await fetchUserProgress('vhxubo', 'at-1')
     expect(metrics).toEqual([
       { key: 'level', label: '等级', value: 10 },
       { key: 'exp', label: '经验值', value: 13793 },
@@ -45,7 +45,7 @@ describe('fetchUserProgress', () => {
     ])
     expect(fetchMock).toHaveBeenCalledWith(
       'https://2libra.com/api/v1/users/vhxubo/about',
-      { headers: undefined },
+      { headers: { Authorization: 'Bearer at-1' } },
     )
   })
 
@@ -80,7 +80,7 @@ describe('fetchUserProgress', () => {
         }),
       ),
     )
-    await expect(fetchUserProgress('jimmy')).resolves.toEqual([
+    await expect(fetchUserProgress('jimmy', 'at-1')).resolves.toEqual([
       { key: 'level', label: 'level', value: 4 },
     ])
   })
@@ -98,7 +98,7 @@ describe('fetchUserProgress', () => {
         }),
       ),
     )
-    await expect(fetchUserProgress('jimmy')).resolves.toEqual([
+    await expect(fetchUserProgress('jimmy', 'at-1')).resolves.toEqual([
       { key: 'level', label: '等级', value: 4 },
     ])
   })
@@ -108,13 +108,13 @@ describe('fetchUserProgress', () => {
       'fetch',
       vi.fn(async (): Promise<Response> => Response.json({ c: 404, d: null })),
     )
-    await expect(fetchUserProgress('ghost')).rejects.toThrow(UserProgressUnavailableError)
+    await expect(fetchUserProgress('ghost', 'at-1')).rejects.toThrow(UserProgressUnavailableError)
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (): Promise<Response> => Response.json({ c: 0, d: { content: null } })),
     )
-    await expect(fetchUserProgress('ghost')).rejects.toThrow(UserProgressUnavailableError)
+    await expect(fetchUserProgress('ghost', 'at-1')).rejects.toThrow(UserProgressUnavailableError)
   })
 
   it('非 200 响应与网络异常均抛 UserProgressUnavailableError', async () => {
@@ -122,7 +122,7 @@ describe('fetchUserProgress', () => {
       'fetch',
       vi.fn(async (): Promise<Response> => new Response(null, { status: 404 })),
     )
-    await expect(fetchUserProgress('ghost')).rejects.toThrow(UserProgressUnavailableError)
+    await expect(fetchUserProgress('ghost', 'at-1')).rejects.toThrow(UserProgressUnavailableError)
 
     vi.stubGlobal(
       'fetch',
@@ -130,7 +130,7 @@ describe('fetchUserProgress', () => {
         throw new TypeError('fetch failed')
       }),
     )
-    await expect(fetchUserProgress('vhxubo')).rejects.toThrow(UserProgressUnavailableError)
+    await expect(fetchUserProgress('vhxubo', 'at-1')).rejects.toThrow(UserProgressUnavailableError)
   })
 
   it('403 insufficient_scope 单独抛 UserProgressScopeError，供调用方降级或要求重新授权', async () => {

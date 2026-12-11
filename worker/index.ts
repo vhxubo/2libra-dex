@@ -19,7 +19,6 @@ import {
   readSessionToken,
   sessionCookie,
   verifySessionData,
-  verifySessionToken,
 } from './session'
 import {
   fetchUserReport,
@@ -35,7 +34,7 @@ import { reportQueueClient, ReportQueueError, type ReportQueueBinding, type Repo
 import { refreshSessionTokens } from './sessionRefresh'
 import { handleSponsorWallImage, handleSponsorWallRequest, type SponsorWallRouteEnv } from './sponsorWall/routes'
 import { isAccessTokenExpired, openTokens, sealTokens } from './tokens'
-import { fetchUserBadges, UserBadgesUnavailableError } from './userBadges'
+import { fetchUserBadges, UserBadgesUnauthorizedError, UserBadgesUnavailableError } from './userBadges'
 import {
   fetchUserProgress,
   UserProgressScopeError,
@@ -277,22 +276,40 @@ async function handleUserBadges(request: Request, env: Env): Promise<Response> {
   if (env.AUTH_SESSION_KEY === undefined) {
     return Response.json({ message: '登录功能尚未配置' }, { status: 503 })
   }
-  const token = readSessionToken(request.headers.get('cookie'))
-  const user = token === null ? null : await verifySessionToken(token, env.AUTH_SESSION_KEY)
-  if (user === null) {
-    return Response.json({ message: '未登录或会话已过期' }, { status: 401 })
-  }
+  const config = parseOAuthClientConfig(env)
+  let context: SessionTokenContext
   let badges: string[]
   try {
-    badges = await fetchUserBadges(user.username)
+    context = await openSessionAccessToken(request, env.AUTH_SESSION_KEY, config)
+    try {
+      badges = await fetchUserBadges(context.user.username, context.accessToken)
+    } catch (error) {
+      if (!(error instanceof UserBadgesUnauthorizedError) || context.rotatedCookie !== null) throw error
+      await context.refresh()
+      badges = await fetchUserBadges(context.user.username, context.accessToken)
+    }
+    if (context.rotatedCookie !== null) {
+      return Response.json(
+        { username: context.user.username, badges },
+        { headers: { 'Cache-Control': 'no-store', 'Set-Cookie': context.rotatedCookie } },
+      )
+    }
   } catch (error) {
+    if (error instanceof SessionAuthError) {
+      return error.clearCookie
+        ? expiredSessionResponse(error.message)
+        : Response.json({ message: error.message }, { status: error.status })
+    }
+    if (error instanceof UserBadgesUnauthorizedError) {
+      return Response.json({ message: '2libra 登录态已过期，请重新登录' }, { status: 401 })
+    }
     if (error instanceof UserBadgesUnavailableError) {
       return Response.json({ message: error.message }, { status: 502 })
     }
     return Response.json({ message: '徽章获取失败，请稍后重试' }, { status: 500 })
   }
   return Response.json(
-    { username: user.username, badges },
+    { username: context!.user.username, badges },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
@@ -334,19 +351,11 @@ async function handleUserProgress(request: Request, env: Env): Promise<Response>
         ? expiredSessionResponse(error.message)
         : Response.json({ message: error.message }, { status: error.status })
     }
-    const username = context?.user.username
-    // 403 insufficient_scope：about 是 read 端点，只带 profile 的旧令牌会被拒。
-    // 公开介绍可以匿名读，先降级；私有介绍匿名 404，只能请用户重新授权补上 read。
-    if (error instanceof UserProgressScopeError && username !== undefined) {
-      try {
-        const anonymous = await fetchUserProgress(username)
-        return progressResponse(username, anonymous, headers)
-      } catch {
-        return Response.json(
-          { message: '2libra 授权缺少读取权限，请重新登录' },
-          { status: 401, headers },
-        )
-      }
+    if (error instanceof UserProgressScopeError) {
+      return Response.json(
+        { message: '2libra 授权缺少读取权限，请重新登录', code: 'insufficient_scope' },
+        { status: 403, headers },
+      )
     }
     if (error instanceof UserProgressUnauthorizedError) {
       return Response.json(

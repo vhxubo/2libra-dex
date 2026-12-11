@@ -15,18 +15,27 @@ interface UserBadgeItem {
 /** 2libra 开放 API 不可达或返回异常。 */
 export class UserBadgesUnavailableError extends Error {}
 
+/** 会话令牌无效或过期（401），调用方应刷新令牌后重试。 */
+export class UserBadgesUnauthorizedError extends UserBadgesUnavailableError {}
+
 /**
  * 通过开放 API 获取用户已获得徽章的 code 列表。
- * GET /v1/users/:userName/badges 匿名可读，响应为 user_badge 包 badge 的数组。
+ * GET /v1/users/:userName/badges 以会话令牌授权，响应为 user_badge 包 badge 的数组。
  */
-export async function fetchUserBadges(username: string): Promise<string[]> {
+export async function fetchUserBadges(username: string, accessToken: string): Promise<string[]> {
   let envelope: ApiEnvelope<UserBadgeItem[]> | null = null
   try {
-    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(username)}/badges`)
+    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(username)}/badges`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    if (response.status === 401) {
+      throw new UserBadgesUnauthorizedError('2libra 登录态已过期')
+    }
     if (response.ok) {
       envelope = (await response.json().catch(() => null)) as ApiEnvelope<UserBadgeItem[]> | null
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof UserBadgesUnauthorizedError) throw error
     throw new UserBadgesUnavailableError('无法连接 2libra 开放 API')
   }
   if (envelope === null || envelope.c !== 0 || !Array.isArray(envelope.d)) {

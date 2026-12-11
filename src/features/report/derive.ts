@@ -371,38 +371,35 @@ export function summarizeOutput(
 }
 
 /* ------------------------------------------------------------------ *
- * 帖子表现：浏览 / 回复 / 楼数，按时间与分区交叉
+ * 帖子表现：正文（字数）与回复数，按时间与分区交叉
  * ------------------------------------------------------------------ */
 
 export interface PostPerformanceCell {
   posts: number
-  views: number
   replies: number
-  floors: number
 }
 
 export interface PostPerformanceSummary {
   /** 窗口内的帖子，按发布时间倒序。 */
   posts: ReportPost[]
-  totalViews: number
   totalReplies: number
-  totalFloors: number
-  /** 回复数 / 浏览数（百分比，保留一位小数）；没有浏览数据时为 null。 */
-  replyRate: number | null
-  averageViews: number
+  /** 帖子正文总字数（不含评论）。 */
+  totalWords: number
+  /** 篇均回复（保留一位小数）。 */
+  averageReplies: number
+  /** 至少收到一条回复的帖子数。 */
+  repliedPosts: number
+  /** 有回复的帖子占比（百分比，保留一位小数）；没有发帖时为 null。 */
+  repliedRate: number | null
+  /** 回复最多的帖子；没有发帖时为 null。 */
   topPost: ReportPost | null
-  /** 拿到浏览 / 楼数的帖子数，用于提示数据覆盖。 */
-  withViews: number
-  withFloors: number
   byNode: Array<{
     name: string
     slug: string | null
     posts: number
-    views: number
     replies: number
-    floors: number
   }>
-  /** 行 = 分区，列 = 窗口内的日期；单元格同时带三种口径，前端切换。 */
+  /** 行 = 分区，列 = 窗口内的日期；单元格同时带两种口径，前端切换。 */
   matrix: {
     dates: Array<{ date: string; label: string }>
     rows: Array<{ name: string; slug: string | null; cells: PostPerformanceCell[] }>
@@ -410,14 +407,12 @@ export interface PostPerformanceSummary {
 }
 
 function emptyCell(): PostPerformanceCell {
-  return { posts: 0, views: 0, replies: 0, floors: 0 }
+  return { posts: 0, replies: 0 }
 }
 
 function addPostToCell(cell: PostPerformanceCell, post: ReportPost): void {
   cell.posts += 1
-  cell.views += post.views ?? 0
   cell.replies += post.commentCount
-  cell.floors += post.floors ?? 0
 }
 
 const MATRIX_NODE_ROWS = 7
@@ -443,11 +438,10 @@ export function summarizePostPerformance(
     total: PostPerformanceCell
   }
   const nodes = new Map<string, NodeAccumulator>()
-  let totalViews = 0
   let totalReplies = 0
-  let totalFloors = 0
-  let withViews = 0
-  let withFloors = 0
+  let totalWords = 0
+  let repliedPosts = 0
+  let topPost: ReportPost | null = null
 
   for (const post of posts) {
     const key = post.nodeSlug ?? post.nodeName ?? '__none__'
@@ -462,19 +456,14 @@ export function summarizePostPerformance(
     addPostToCell(entry.total, post)
     nodes.set(key, entry)
 
-    if (post.views !== null) {
-      totalViews += post.views
-      withViews += 1
-    }
-    if (post.floors !== null) {
-      totalFloors += post.floors
-      withFloors += 1
-    }
     totalReplies += post.commentCount
+    totalWords += post.words
+    if (post.commentCount > 0) repliedPosts += 1
+    if (topPost === null || post.commentCount > topPost.commentCount) topPost = post
   }
 
   const ranked = [...nodes.values()].sort(
-    (a, b) => b.total.views - a.total.views || b.total.posts - a.total.posts,
+    (a, b) => b.total.replies - a.total.replies || b.total.posts - a.total.posts,
   )
   const visible = ranked.slice(0, MATRIX_NODE_ROWS)
   const rest = ranked.slice(MATRIX_NODE_ROWS)
@@ -485,35 +474,25 @@ export function summarizePostPerformance(
       node.cells.forEach((cell, index) => {
         const target = merged[index]
         target.posts += cell.posts
-        target.views += cell.views
         target.replies += cell.replies
-        target.floors += cell.floors
       })
     }
     rows.push({ name: '其他分区', slug: null, cells: merged })
   }
 
-  const topPost = posts
-    .filter((post) => post.views !== null)
-    .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))[0]
-
   return {
     posts,
-    totalViews,
     totalReplies,
-    totalFloors,
-    replyRate: totalViews === 0 ? null : Math.round((totalReplies / totalViews) * 1000) / 10,
-    averageViews: withViews === 0 ? 0 : Math.round(totalViews / withViews),
-    topPost: topPost ?? null,
-    withViews,
-    withFloors,
+    totalWords,
+    averageReplies: posts.length === 0 ? 0 : Math.round((totalReplies / posts.length) * 10) / 10,
+    repliedPosts,
+    repliedRate: posts.length === 0 ? null : Math.round((repliedPosts / posts.length) * 1000) / 10,
+    topPost,
     byNode: ranked.map((node) => ({
       name: node.name,
       slug: node.slug,
       posts: node.total.posts,
-      views: node.total.views,
       replies: node.total.replies,
-      floors: node.total.floors,
     })),
     matrix: { dates, rows },
   }
@@ -1161,17 +1140,16 @@ function buildWarnings(report: UserReport): string[] {
 }
 
 export function deriveReport(report: UserReport, days: ReportWindowDays): ReportView {
-  // 兼容旧缓存：v1 的帖子没有 views / floors，undefined 会让合计变成 NaN。
+  // 兼容旧缓存：老版本的帖子没有 commentCount 归一化，undefined 会让合计变成 NaN。
   const safe: UserReport = {
     ...report,
     posts: report.posts.map((post) => ({
       ...post,
-      views: typeof post.views === 'number' && Number.isFinite(post.views) ? post.views : null,
-      floors: typeof post.floors === 'number' && Number.isFinite(post.floors) ? post.floors : null,
       commentCount:
         typeof post.commentCount === 'number' && Number.isFinite(post.commentCount)
           ? post.commentCount
           : 0,
+      words: typeof post.words === 'number' && Number.isFinite(post.words) ? post.words : 0,
     })),
   }
   const range = windowRange(safe, days)

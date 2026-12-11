@@ -101,15 +101,6 @@ function baseRoutes(): MockRoutes {
         total_pages: 1,
       },
     },
-    '/topics/new1': {
-      c: 0,
-      d: {
-        short_id: 'new1',
-        views: 88,
-        comment_count: 3,
-        extra: { latest_comment_floor: 2 },
-      },
-    },
     '/users/jimmy/replies': {
       c: 0,
       d: {
@@ -319,8 +310,8 @@ describe('当天报告缓存', () => {
   it('按「用户名 + 自然日」写入，用户名大小写不敏感', async () => {
     const kv = memoryKv()
     await writeCachedReport(kv, 'Jimmy', '2026-12-11', report as never)
-    expect(kv.store.has('report:day:v4:jimmy:2026-12-11')).toBe(true)
-    expect(reportCacheKey('Jimmy', '2026-12-11')).toBe('report:day:v4:jimmy:2026-12-11')
+    expect(kv.store.has('report:day:v5:jimmy:2026-12-11')).toBe(true)
+    expect(reportCacheKey('Jimmy', '2026-12-11')).toBe('report:day:v5:jimmy:2026-12-11')
     expect(await readCachedReport(kv, 'jimmy', '2026-12-11')).toMatchObject({
       username: 'jimmy',
       window: { start: '2026-12-04' },
@@ -336,7 +327,7 @@ describe('当天报告缓存', () => {
   })
 
   it('换一天不再命中，缓存被写坏时也当作没有', async () => {
-    const kv = memoryKv({ 'report:day:v4:jimmy:2026-12-11': '{"broken":true}' })
+    const kv = memoryKv({ 'report:day:v5:jimmy:2026-12-11': '{"broken":true}' })
     expect(await readCachedReport(kv, 'jimmy', '2026-12-11')).toBeNull()
     await writeCachedReport(kv, 'jimmy', '2026-12-11', report as never)
     expect(await readCachedReport(kv, 'jimmy', '2026-12-12')).toBeNull()
@@ -362,7 +353,7 @@ describe('fetchUserReport', () => {
     expect(report.posts.map((post) => post.shortId)).toEqual(['new1'])
     expect(report.posts[0]?.words).toBe(7)
     expect(report.posts[0]?.content).toBe('你好世界 hello 词云')
-    expect(report.posts[0]).toMatchObject({ views: 88, floors: 2, commentCount: 3 })
+    expect(report.posts[0]).toMatchObject({ commentCount: 3 })
     expect(report.comments.map((comment) => comment.id)).toEqual(['c1'])
     expect(report.notifications.map((item) => item.id)).toEqual(['n1', 'n2'])
     expect(report.notifications[1]?.from).toMatchObject({ username: 'alice' })
@@ -442,8 +433,8 @@ describe('评论不做全量爬取', () => {
 
     expect(report.comments.map((comment) => comment.id)).toEqual(['c1'])
     expect(calls.filter((url) => url.includes('/users/jimmy/replies'))).toHaveLength(1)
-    // 楼数直接从详情的 extra.latest_comment_floor 取，不再请求 replies
-    expect(calls.some((url) => url.includes('/topics/new1/replies'))).toBe(false)
+    // 帖子表现只用列表自带的 comment_count，不逐帖请求详情
+    expect(calls.some((url) => url.includes('/topics/'))).toBe(false)
     expect(calls.some((url) => url.includes('/comments/latest'))).toBe(false)
   })
 
@@ -486,6 +477,46 @@ describe('评论不做全量爬取', () => {
     expect(replyCalls).toHaveLength(2)
     expect(report.comments).toHaveLength(100)
     expect(report.coverage.comments.truncated).toBe(true)
+  })
+})
+
+describe('帖子分页', () => {
+  it('列表没给 total_pages 时不会只请求 1 页（50 条）就收工', async () => {
+    const routes = baseRoutes()
+    const topicsCalls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/users/jimmy/topics')) {
+          topicsCalls.push(url)
+          const page = Number(new URL(url).searchParams.get('page'))
+          // 刻意只给 posts，不给 total / total_pages
+          return json({
+            c: 0,
+            d: {
+              posts: Array.from({ length: 50 }, (_, index) => ({
+                short_id: `p${page}-${index}`,
+                title: '帖子',
+                created_at: '2026-12-09T02:00:00.000Z',
+              })),
+            },
+          })
+        }
+        for (const [path, body] of Object.entries(routes)) {
+          if (typeof body !== 'function' && url.includes(path)) return json(body)
+        }
+        return json({ c: 1 })
+      }),
+    )
+
+    const report = await fetchUserReport('jimmy', 'token', { id: 'u1', username: 'jimmy' }, {
+      now: NOW,
+    })
+    // 翻到页数上限 5 页，而不是拿第一页 50 条冒充一周
+    expect(topicsCalls).toHaveLength(5)
+    expect(report.posts).toHaveLength(250)
+    expect(report.coverage.posts.truncated).toBe(true)
   })
 })
 
@@ -532,7 +563,7 @@ describe('并发抓取与进度事件', () => {
     expect(peak).toBe(3)
   })
 
-  it('最重的分页先完成，再用 45 次预算里的余额补帖子详情', async () => {
+  it('七个数据源共 41 次请求即完成，不再逐帖补详情', async () => {
     const calls: string[] = []
     const createdAt = '2026-12-09T02:00:00.000Z'
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -551,19 +582,20 @@ describe('并发抓取与进度事件', () => {
         case '/users/jimmy/replies': return ok({ ...pages, items: [{ id: `c${page}`, created_at: createdAt }] })
         case '/me/follows/followers': return ok({ ...pages, items: [{ username: 'alice', followed_at: createdAt }] })
         case '/users/jimmy/topics': return ok({ ...pages, posts: Array.from({ length: 50 }, (_, i) => ({
-          short_id: `p${page}-${i}`, title: '帖子', created_at: createdAt,
+          short_id: `p${page}-${i}`, title: '帖子', created_at: createdAt, comment_count: i,
         })) })
-        default: return ok({ views: 8, extra: { latest_comment_floor: 2 } })
+        default: throw new Error(`unexpected ${path}`)
       }
     }))
 
     const report = await fetchUserReport('jimmy', 'token', { username: 'jimmy' }, { now: NOW })
-    expect(calls).toHaveLength(45)
-    expect(calls.slice(39)).toEqual(Array.from({ length: 6 }, (_, i) => `/topics/p1-${i}`))
-    expect(report.posts).toHaveLength(150)
-    expect(report.posts.filter(({ views }) => views === 8)).toHaveLength(6)
+    // 20 通知 + 10 金币 + 5 帖子 + 2 评论 + 2 粉丝 + 资料 + 徽章
+    expect(calls).toHaveLength(41)
+    expect(calls.filter((path) => path.startsWith('/topics/'))).toEqual([])
+    expect(report.posts).toHaveLength(250)
+    expect(report.posts[0]?.commentCount).toBe(0)
     expect(report.coverage.notifications).toMatchObject({ scanned: 20, truncated: true, error: null })
-    expect(report.errors).toContain('帖子表现最多补全最近 6 篇的浏览与楼数（请求额度）')
+    expect(report.errors).toEqual([])
     expect(report.degraded).toBe(false)
   })
 
