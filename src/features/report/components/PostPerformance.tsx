@@ -167,12 +167,14 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
             </div>
           ) : (
             <div className="max-h-[380px] overflow-auto">
-              <table className="w-full min-w-[320px] text-xs">
+              <table className="w-full min-w-[440px] text-xs">
                 <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--color-border)]">
                   <tr className="text-[10px] text-muted-foreground">
                     <th className="w-full px-4 py-2 text-left font-medium sm:px-5">帖子</th>
-                    <th className="w-16 whitespace-nowrap px-2 py-2 text-right font-medium">字数</th>
-                    <th className="w-16 whitespace-nowrap px-2 py-2 text-right font-medium">回复</th>
+                    <th className="w-20 whitespace-nowrap px-2 py-2 text-left font-medium">分区</th>
+                    <th className="w-16 whitespace-nowrap px-2 py-2 text-right font-medium">日期</th>
+                    <th className="w-14 whitespace-nowrap px-2 py-2 text-right font-medium">字数</th>
+                    <th className="w-14 whitespace-nowrap px-2 py-2 text-right font-medium">回复</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
@@ -188,17 +190,22 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
                         >
                           {post.title}
                         </a>
-                        <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-muted-foreground">
-                          <span className="max-w-20 shrink-0 truncate rounded bg-muted px-1 py-0.5">
-                            {post.nodeName ?? '未分类'}
-                          </span>
-                          <span className="min-w-0 truncate">{dateLabel(shanghaiDate(Date.parse(post.createdAt)))}</span>
-                        </div>
                       </td>
-                      <td className="w-16 whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-muted-foreground">
+                      <td className="w-20 px-2 py-2.5">
+                        <span
+                          className="block max-w-20 truncate rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground"
+                          title={post.nodeName ?? '未分类'}
+                        >
+                          {post.nodeName ?? '未分类'}
+                        </span>
+                      </td>
+                      <td className="w-16 whitespace-nowrap px-2 py-2.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                        {dateLabel(shanghaiDate(Date.parse(post.createdAt)))}
+                      </td>
+                      <td className="w-14 whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-muted-foreground">
                         {formatCoins(post.words)}
                       </td>
-                      <td className="w-16 whitespace-nowrap px-2 py-2.5 text-right tabular-nums">
+                      <td className="w-14 whitespace-nowrap px-2 py-2.5 text-right tabular-nums">
                         {formatCoins(post.commentCount)}
                       </td>
                     </tr>

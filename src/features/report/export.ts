@@ -64,21 +64,45 @@ export function datasetValue(report: UserReport, key: ReportDatasetKey): unknown
   return report[key]
 }
 
+/**
+ * 写进导出文件的指示词。只取结构里需要的三列，和 prompts.ts 的 ReportPrompt
+ * 结构兼容（那边多一个 id），这里不反向依赖 prompts.ts，免得两个模块互相引用。
+ */
+export interface ExportPrompt {
+  group: string
+  title: string
+  text: string
+}
+
+export interface ExportOptions {
+  /** 要随数据一起写进文件的指示词；不传 / 空数组表示只导出原始数据。 */
+  prompts?: readonly ExportPrompt[]
+}
+
 /** 文件名安全化：用户名里可能有 / 之类字符，不能带进文件名。 */
 function fileSafe(value: string): string {
   const cleaned = value.replace(/[^a-zA-Z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '')
   return cleaned === '' ? 'user' : cleaned
 }
 
-/** 完整报告或单个数据集的下载文件名。 */
-export function exportFileName(report: UserReport, key: ReportDatasetKey | 'all'): string {
+/** 完整报告或单个数据集的下载文件名。带指示词时文件名也标出来。 */
+export function exportFileName(
+  report: UserReport,
+  key: ReportDatasetKey | 'all',
+  withPrompts = false,
+): string {
   const name = fileSafe(report.username)
   const end = /^\d{4}-\d{2}-\d{2}$/.test(report.window.end) ? report.window.end : 'report'
-  return `2libra-weekly-${name}-${end}-${key}.json`
+  return `2libra-weekly-${name}-${end}-${key}${withPrompts ? '-with-prompts' : ''}.json`
 }
 
 /** 每个 JSON 文件自带一小段说明，贴给 AI 时对方能直接看懂口径。 */
-function envelope(report: UserReport, dataset: ReportDatasetKey | 'all'): Record<string, unknown> {
+function envelope(
+  report: UserReport,
+  dataset: ReportDatasetKey | 'all',
+  options: ExportOptions = {},
+): Record<string, unknown> {
+  const prompts = options.prompts ?? []
   return {
     source: '2libra-dex /report',
     username: report.username,
@@ -88,17 +112,35 @@ function envelope(report: UserReport, dataset: ReportDatasetKey | 'all'): Record
     dataset,
     note:
       '原始数据，未做任何派生统计；时间为原始接口值（UTC 或带时区），窗口按东八区自然日，不含今天。',
+    ...(prompts.length > 0 && {
+      instructions: {
+        usage: '下面的 prompts 是给 AI 的分析指令，data / report 才是原始数据；先读指令再分析数据。',
+        prompts: prompts.map((prompt) => ({
+          group: prompt.group,
+          title: prompt.title,
+          instruction: prompt.text,
+        })),
+      },
+    }),
   }
 }
 
 /** 完整报告序列化。 */
-export function serializeFullReport(report: UserReport): string {
-  return JSON.stringify({ ...envelope(report, 'all'), report }, null, 2)
+export function serializeFullReport(report: UserReport, options: ExportOptions = {}): string {
+  return JSON.stringify({ ...envelope(report, 'all', options), report }, null, 2)
 }
 
 /** 单个数据集序列化。 */
-export function serializeDataset(report: UserReport, key: ReportDatasetKey): string {
-  return JSON.stringify({ ...envelope(report, key), data: datasetValue(report, key) }, null, 2)
+export function serializeDataset(
+  report: UserReport,
+  key: ReportDatasetKey,
+  options: ExportOptions = {},
+): string {
+  return JSON.stringify(
+    { ...envelope(report, key, options), data: datasetValue(report, key) },
+    null,
+    2,
+  )
 }
 
 /** 触发浏览器下载；调用方负责在 need 时先序列化。 */

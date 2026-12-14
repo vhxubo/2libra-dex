@@ -99,4 +99,34 @@ describe('周报原始数据导出', () => {
     expect(parsed.data).toEqual(report.posts)
     expect(parsed.report).toBeUndefined()
   })
+
+  it('带指示词时写入 instructions，不带时完全省略该字段', () => {
+    const prompts = [
+      { group: 'analysis', title: '一句话复盘', text: '请复盘这周。' },
+      { group: 'portrait', title: '人设卡', text: '请画人设卡。' },
+    ]
+    const withPrompts = JSON.parse(serializeFullReport(report, { prompts })) as {
+      instructions?: { usage: string; prompts: Array<{ group: string; title: string; instruction: string }> }
+      report: UserReport
+    }
+    expect(withPrompts.instructions?.prompts).toHaveLength(2)
+    expect(withPrompts.instructions?.prompts[0]).toEqual({
+      group: 'analysis',
+      title: '一句话复盘',
+      instruction: '请复盘这周。',
+    })
+    expect(withPrompts.report).toEqual(report)
+
+    const without = JSON.parse(serializeFullReport(report)) as { instructions?: unknown }
+    expect(without.instructions).toBeUndefined()
+  })
+
+  it('文件名在携带指示词时加 -with-prompts 后缀', () => {
+    expect(exportFileName(report, 'all', true)).toBe(
+      '2libra-weekly-jimmy-2026-12-10-all-with-prompts.json',
+    )
+    expect(exportFileName(report, 'badges', true)).toBe(
+      '2libra-weekly-jimmy-2026-12-10-badges-with-prompts.json',
+    )
+  })
 })

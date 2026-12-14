@@ -1,39 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHandoffText, PROMPT_GROUP_LABELS, promptsOfGroup, REPORT_PROMPTS } from './prompts'
-import type { UserReport } from './types'
-
-const report = {
-  username: 'jimmy',
-  generatedAt: '2026-12-11T02:00:00.000Z',
-  window: { start: '2026-12-04', end: '2026-12-10', days: 7 },
-  profile: {
-    username: 'jimmy',
-    displayName: null,
-    avatarUrl: null,
-    level: 5,
-    isPro: false,
-    followerCount: 10,
-    followingCount: 3,
-    postCount: 1,
-    commentCount: 1,
-    homeView: 100,
-    equippedBadges: [],
-  },
-  posts: [],
-  comments: [],
-  notifications: [],
-  transactions: [],
-  badges: [],
-  followers: [],
-  errors: [],
-  coverage: {
-    notifications: { scanned: 0, truncated: false, error: null },
-    coins: { scanned: 0, truncated: false, error: null },
-    posts: { scanned: 0, truncated: false, error: null },
-    comments: { scanned: 0, truncated: false, error: null },
-    followers: { scanned: 0, truncated: false, error: null },
-  },
-} satisfies UserReport
+import { PROMPT_GROUP_LABELS, promptsOfGroup, REPORT_PROMPTS } from './prompts'
 
 describe('周报指示词', () => {
   it('两组都有条目，id 不重复，且分组标签齐全', () => {
@@ -54,12 +20,9 @@ describe('周报指示词', () => {
     }
   })
 
-  it('一键复制文本 = 指示词正文 + 完整原始数据 JSON', () => {
+  it('指示词是纯文本，不自带数据（数据走文件导出）', () => {
     const prompt = REPORT_PROMPTS[0]
-    const text = buildHandoffText(prompt, report)
-    expect(text).toContain(prompt.text)
-    expect(text).toContain('```json')
-    expect(text).toContain('"username": "jimmy"')
-    expect(text).toContain('"dataset": "all"')
+    expect(prompt.text).not.toContain('```json')
+    expect(prompt.text).not.toContain('"dataset"')
   })
 })

@@ -51,83 +51,56 @@ const report: UserReport = {
   },
 }
 
-const createObjectURL = vi.fn(() => 'blob:mock')
+let blobContent = ''
+const createObjectURL = vi.fn((blob: Blob) => {
+  void blob.text().then((text) => {
+    blobContent = text
+  })
+  return 'blob:mock'
+})
 const revokeObjectURL = vi.fn()
 
 beforeEach(() => {
   vi.mocked(copyText).mockClear()
   createObjectURL.mockClear()
   revokeObjectURL.mockClear()
-  vi.stubGlobal('URL', {
-    ...URL,
-    createObjectURL,
-    revokeObjectURL,
-  })
+  blobContent = ''
+  vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
 })
 
 describe('DataExportSection', () => {
-  it('展示原始数据导出与两组指示词', () => {
+  it('展示完整数据导出与单条指示词复制入口', () => {
     render(<DataExportSection report={report} />)
 
     expect(screen.getByRole('heading', { name: '交给 AI 分析' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '原始数据' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '数据分析' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '俏皮画像' })).toBeInTheDocument()
-    expect(screen.getByText('我的帖子')).toBeInTheDocument()
-    expect(screen.getByText('1 条')).toBeInTheDocument()
-    expect(screen.getAllByText('连数据一起复制').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: '通用指示词' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制指示词' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /导出全部数据/ })).toBeInTheDocument()
+    expect(screen.queryByText('数据分析')).not.toBeInTheDocument()
+    expect(screen.queryByText('俏皮画像')).not.toBeInTheDocument()
   })
 
-  it('复制完整 JSON 按钮写入完整报告', async () => {
-    render(<DataExportSection report={report} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '复制完整 JSON' }))
-    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1))
-    const copied = vi.mocked(copyText).mock.calls[0][0]
-    expect(copied).toContain('"dataset": "all"')
-    expect(copied).toContain('正文内容')
-    expect(screen.getAllByText(/已复制/).length).toBeGreaterThan(0)
-  })
-
-  it('单数据集复制只包含该数据集', async () => {
-    render(<DataExportSection report={report} />)
-
-    // 「我的帖子」那一行的复制按钮
-    const row = screen.getByText('我的帖子').closest('div.rounded-xl')
-    expect(row).not.toBeNull()
-    const copyButton = Array.from(row!.querySelectorAll('button')).find(
-      (button) => button.getAttribute('aria-label') === '复制',
-    )
-    expect(copyButton).toBeDefined()
-    fireEvent.click(copyButton!)
-    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1))
-    const copied = vi.mocked(copyText).mock.calls[0][0]
-    expect(copied).toContain('"dataset": "posts"')
-    expect(copied).not.toContain('"dataset": "all"')
-  })
-
-  it('「连数据一起复制」把指示词与原始数据拼在一起', async () => {
-    render(<DataExportSection report={report} />)
-
-    const buttons = screen.getAllByRole('button', { name: '连数据一起复制' })
-    fireEvent.click(buttons[0])
-    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1))
-    const copied = vi.mocked(copyText).mock.calls[0][0]
-    expect(copied).toContain('你是我的创作教练')
-    expect(copied).toContain('```json')
-    expect(copied).toContain('"dataset": "all"')
-  })
-
-  it('下载按钮触发浏览器下载，文件名带账号与窗口', () => {
+  it('导出全部数据且不携带指示词', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     render(<DataExportSection report={report} />)
 
-    const all = screen.getByRole('button', { name: /下载 2libra-weekly-jimmy-2026-12-10-all\.json/ })
-    fireEvent.click(all)
-
-    expect(createObjectURL).toHaveBeenCalledTimes(1)
-    expect(click).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: /已开始/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /导出全部数据/ }))
+    await waitFor(() => expect(blobContent).not.toBe(''))
+    expect(blobContent).toContain('"dataset": "all"')
+    expect(blobContent).toContain('正文内容')
+    expect(blobContent).not.toContain('"instructions"')
     click.mockRestore()
+  })
+
+  it('复制指示词只写短文本，不含原始数据', async () => {
+    render(<DataExportSection report={report} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '复制指示词' }))
+    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1))
+    const copied = vi.mocked(copyText).mock.calls[0][0]
+    expect(copied).toContain('你是我的创作教练')
+    expect(copied).not.toContain('```json')
+    expect(copied).not.toContain('正文内容')
   })
 })

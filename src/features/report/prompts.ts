@@ -5,9 +5,6 @@
  * 人物画像绘制）。文案里不写死具体数字——数据由用户导出的 JSON 提供，
  * 这样换一天、换个窗口复制同一条指示词依然成立。
  */
-import { serializeFullReport } from './export'
-import type { UserReport } from './types'
-
 export type PromptGroup = 'analysis' | 'portrait'
 
 export interface ReportPrompt {
@@ -165,22 +162,4 @@ export const REPORT_PROMPTS: readonly ReportPrompt[] = [
 /** 按分组取指示词。 */
 export function promptsOfGroup(group: PromptGroup): ReportPrompt[] {
   return REPORT_PROMPTS.filter((prompt) => prompt.group === group)
-}
-
-/**
- * 一键复制的完整文本：指令正文 + 分隔线 + 完整原始数据。
- * 数据用 serializeFullReport 的带口径说明的信封，AI 不需要额外背景。
- */
-export function buildHandoffText(prompt: ReportPrompt, report: UserReport): string {
-  return [
-    prompt.text,
-    '',
-    '---',
-    '',
-    '以下是我的 2libra 创作周报原始数据（JSON，未做派生统计）：',
-    '',
-    '```json',
-    serializeFullReport(report),
-    '```',
-  ].join('\n')
 }
