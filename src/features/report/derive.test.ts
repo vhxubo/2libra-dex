@@ -390,7 +390,9 @@ describe('deriveReport（近 7 天）', () => {
     })
     expect(view.coins.tipsOut).toMatchObject({ coins: 30, count: 1, average: 30 })
     expect(view.coins.tipsOut.targets[0]).toMatchObject({ title: '帖子一', coins: 30 })
-    expect(view.coins.tipsIn.people[0]).toMatchObject({ username: 'bob', coins: 100 })
+    // 打赏人只认打赏通知（n4 alice 50），不认 receive_reward 流水上的 person（bob）
+    expect(view.coins.tipsIn).toMatchObject({ coins: 50, count: 1, unknown: 0 })
+    expect(view.coins.tipsIn.people.map((person) => person.username)).toEqual(['alice'])
     expect(view.coins.reasons.map((reason) => reason.reason)).toEqual([
       'receive_reward',
       'post',
@@ -408,6 +410,57 @@ describe('deriveReport（近 7 天）', () => {
 
   it('一句话概览', () => {
     expect(view.overview).toBe('这 7 天发了 1 帖、2 条评论，被 3 人回应，净支出 10 金币。')
+  })
+})
+
+describe('收到打赏只认打赏通知', () => {
+  it('流水里的 receive_reward 不会凭空生成打赏人', () => {
+    const report = buildReport({
+      notifications: [],
+      transactions: [
+        {
+          id: 't9',
+          at: '2026-12-10T11:00:00+08:00',
+          amount: 50,
+          reason: 'receive_reward',
+          title: '帖子一',
+          path: '/post/work/p1',
+          comment: null,
+          commentText: null,
+          discount: null,
+          // 金币池分账 / 红包这类收入也会带一个「对方」，但不是打赏人
+          person: { id: 'u9', username: 'liang', avatarUrl: null, isPro: false },
+        },
+      ],
+    })
+    const view = deriveReport(report, 7)
+    expect(view.coins.income).toBe(50)
+    expect(view.coins.tipsIn.count).toBe(0)
+    expect(view.coins.tipsIn.people).toEqual([])
+  })
+
+  it('通知没有打赏人时计入 unknown，不塞进榜单', () => {
+    const report = buildReport({
+      notifications: [
+        {
+          id: 'n9',
+          type: 'get_reward',
+          at: '2026-12-10T09:00:00+08:00',
+          from: null,
+          title: '帖子一',
+          excerpt: null,
+          path: '/post/work/p1',
+          amount: 20,
+          level: null,
+          badgeName: null,
+          reaction: null,
+        },
+      ],
+      transactions: [],
+    })
+    const view = deriveReport(report, 7)
+    expect(view.coins.tipsIn).toMatchObject({ count: 1, coins: 20, unknown: 1 })
+    expect(view.coins.tipsIn.people).toEqual([])
   })
 })
 

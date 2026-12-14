@@ -452,7 +452,11 @@ export function CoinsSection({ view }: { view: ReportView }) {
           </p>
         </SectionCard>
 
-        <SectionCard title="收到打赏" hint={`共 ${coins.tipsIn.count} 笔`} icon={ArrowDownLeft}>
+        <SectionCard
+          title="收到打赏"
+          hint={`共 ${coins.tipsIn.count} 笔 · 合计 ${formatCoins(coins.tipsIn.coins)} 金币`}
+          icon={ArrowDownLeft}
+        >
           {coins.tipsIn.people.length === 0 ? (
             <EmptyHint>这段时间没有收到打赏。</EmptyHint>
           ) : (
@@ -479,6 +483,10 @@ export function CoinsSection({ view }: { view: ReportView }) {
               ))}
             </ul>
           )}
+          <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+            打赏人取自打赏通知，与互动统计、赞助墙同一口径；金币池分账、红包等非个人打赏不计入。
+            {coins.tipsIn.unknown > 0 && `另有 ${coins.tipsIn.unknown} 笔通知未带打赏人。`}
+          </p>
         </SectionCard>
       </div>
     </section>

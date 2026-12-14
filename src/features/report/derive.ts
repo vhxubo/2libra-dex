@@ -891,7 +891,13 @@ export interface CoinSummary {
     average: number
     targets: RewardTarget[]
   }
-  tipsIn: { coins: number; count: number; people: RewardPerson[] }
+  tipsIn: {
+    coins: number
+    count: number
+    /** 通知里没有打赏人（系统 / 分身缺字段）的笔数。 */
+    unknown: number
+    people: RewardPerson[]
+  }
   transactions: ReportTransaction[]
 }
 
@@ -957,10 +963,6 @@ function reasonDirection(reason: string, amount: number): 'in' | 'out' | 'both' 
   return 'out'
 }
 
-function personFromTransaction(transaction: ReportTransaction): ReportPerson | null {
-  return transaction.person
-}
-
 export function summarizeCoins(report: UserReport, range: ReportRange): CoinSummary {
   const transactions = report.transactions
     .filter((transaction) => inRange(transaction.at, range))
@@ -977,6 +979,7 @@ export function summarizeCoins(report: UserReport, range: ReportRange): CoinSumm
   let tipsOutCount = 0
   let tipsInCoins = 0
   let tipsInCount = 0
+  let tipsInUnknown = 0
 
   for (const transaction of transactions) {
     const coins = Math.abs(transaction.amount)
@@ -998,7 +1001,6 @@ export function summarizeCoins(report: UserReport, range: ReportRange): CoinSumm
     entry.coins += coins
     reasons.set(transaction.reason, entry)
 
-    const person = personFromTransaction(transaction)
     if (transaction.reason === 'send_reward') {
       tipsOutCoins += coins
       tipsOutCount += 1
@@ -1016,24 +1018,51 @@ export function summarizeCoins(report: UserReport, range: ReportRange): CoinSumm
         target.coins += coins
         tipsOutTargets.set(targetKey, target)
       }
-    } else if (transaction.reason === 'receive_reward') {
-      tipsInCoins += coins
-      tipsInCount += 1
-      if (person !== null) {
-        const key = personKey(person)
-        const existing = tipsInPeople.get(key) ?? {
-          key,
-          username: person.username,
-          avatarUrl: person.avatarUrl,
-          isPro: person.isPro,
-          count: 0,
-          coins: 0,
-        }
-        existing.count += 1
-        existing.coins += coins
-        tipsInPeople.set(key, existing)
-      }
     }
+  }
+
+  /*
+   * 收到打赏改从**打赏通知**取人，不再读流水的 `person`：
+   * `receive_reward` 只说明「有金币进账」，它的 reward_user / from_user 并不保证是打赏人
+   * （金币池分账、红包、系统补发也会落到同一 reason 上，字段里是发起方或内容作者），
+   * 直接按流水归属会凭空出现「从没打赏过的人」。通知 `type=get_reward` 才是真实打赏事件，
+   * 与互动统计页、赞助墙、徽章明细同一口径。
+   */
+  for (const notification of report.notifications) {
+    if (notification.type !== 'get_reward') continue
+    if (!inRange(notification.at, range)) continue
+    const coins = Math.max(0, notification.amount ?? 0)
+    tipsInCount += 1
+    tipsInCoins += coins
+    const person = notification.from
+    if (person === null) {
+      tipsInUnknown += 1
+      continue
+    }
+    if (
+      person.username !== null &&
+      person.username.toLowerCase() === report.username.toLowerCase()
+    ) {
+      continue
+    }
+    const key = personKey(person)
+    if (key === '__unknown__') {
+      tipsInUnknown += 1
+      continue
+    }
+    const existing = tipsInPeople.get(key) ?? {
+      key,
+      username: person.username,
+      avatarUrl: person.avatarUrl,
+      isPro: person.isPro,
+      count: 0,
+      coins: 0,
+    }
+    existing.count += 1
+    existing.coins += coins
+    if (person.isPro) existing.isPro = true
+    if (existing.avatarUrl === null) existing.avatarUrl = person.avatarUrl
+    tipsInPeople.set(key, existing)
   }
 
   return {
@@ -1052,6 +1081,7 @@ export function summarizeCoins(report: UserReport, range: ReportRange): CoinSumm
     tipsIn: {
       coins: tipsInCoins,
       count: tipsInCount,
+      unknown: tipsInUnknown,
       people: [...tipsInPeople.values()].sort((a, b) => b.coins - a.coins).slice(0, 8),
     },
     transactions,
