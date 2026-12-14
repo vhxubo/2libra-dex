@@ -167,38 +167,38 @@ export function PostPerformanceSection({ performance }: { performance: PostPerfo
             </div>
           ) : (
             <div className="max-h-[380px] overflow-auto">
-              <table className="w-full min-w-[460px] text-xs">
+              <table className="w-full min-w-[320px] text-xs">
                 <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--color-border)]">
                   <tr className="text-[10px] text-muted-foreground">
-                    <th className="px-4 py-2 text-left font-medium sm:px-5">帖子</th>
-                    <th className="px-2 py-2 text-right font-medium">字数</th>
-                    <th className="px-4 py-2 text-right font-medium sm:px-5">回复</th>
+                    <th className="w-full px-4 py-2 text-left font-medium sm:px-5">帖子</th>
+                    <th className="w-16 whitespace-nowrap px-2 py-2 text-right font-medium">字数</th>
+                    <th className="w-16 whitespace-nowrap px-2 py-2 text-right font-medium">回复</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
                   {posts.map((post) => (
-                    <tr key={post.shortId} className="align-top">
+                    <tr key={post.shortId}>
                       <td className="max-w-0 px-4 py-2.5 sm:px-5">
                         <a
                           href={`https://2libra.com${post.path}`}
                           target="_blank"
                           rel="noreferrer noopener"
-                          className="line-clamp-2 rounded-sm font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="block truncate rounded-sm font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           title={post.title}
                         >
                           {post.title}
                         </a>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-                          <span className="rounded bg-muted px-1 py-0.5">
+                        <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-muted-foreground">
+                          <span className="max-w-20 shrink-0 truncate rounded bg-muted px-1 py-0.5">
                             {post.nodeName ?? '未分类'}
                           </span>
-                          <span>{dateLabel(shanghaiDate(Date.parse(post.createdAt)))}</span>
-                        </p>
+                          <span className="min-w-0 truncate">{dateLabel(shanghaiDate(Date.parse(post.createdAt)))}</span>
+                        </div>
                       </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums text-muted-foreground">
+                      <td className="w-16 whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-muted-foreground">
                         {formatCoins(post.words)}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums sm:px-5">
+                      <td className="w-16 whitespace-nowrap px-2 py-2.5 text-right tabular-nums">
                         {formatCoins(post.commentCount)}
                       </td>
                     </tr>
