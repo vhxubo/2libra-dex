@@ -34,6 +34,7 @@ import {
   OutputSection,
   RelationshipSection,
 } from './components/sections'
+import { DataExportSection } from './components/DataExportSection'
 
 const WINDOW_OPTIONS: Array<{ days: ReportWindowDays; label: string; hint: string }> = [
   { days: 3, label: '近 3 天', hint: '更聚焦' },
@@ -257,6 +258,7 @@ export default function ReportPage() {
         <RelationshipSection view={view} />
         <CoinsSection view={view} />
         <BadgeSection view={view} />
+        <DataExportSection report={data!} />
 
         <details className="group rounded-xl border border-border bg-card">
           <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

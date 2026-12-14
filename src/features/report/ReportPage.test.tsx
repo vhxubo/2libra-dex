@@ -257,6 +257,9 @@ describe('ReportPage', { timeout: 20000 }, () => {
     expect(screen.getByRole('heading', { name: '关系' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '金币' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '徽章与等级' })).toBeInTheDocument()
+    // 原始数据导出与 AI 指示词区块
+    expect(screen.getByRole('heading', { name: '交给 AI 分析' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '俏皮画像' })).toBeInTheDocument()
     // 影响区块已移除
     expect(screen.queryByRole('heading', { name: '影响' })).not.toBeInTheDocument()
     // 互动对象按亲密度排名
